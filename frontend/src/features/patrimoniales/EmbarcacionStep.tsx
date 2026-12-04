@@ -38,6 +38,27 @@ const grupos: Campo[][] = [
   ],
 ];
 
+export function buildEmbarcacionDescripciones(
+  embarcacion?: Partial<Record<CampoEmbarcacion, string>>,
+) {
+  const lineas = grupos.map(grupo => grupo.flatMap(campo => {
+    const valor = embarcacion?.[campo.key]?.trim();
+    if (!valor) return [];
+    const texto = valor.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return [campo.label + ': ' + texto];
+  }).join(' - '));
+  return {
+    lineas,
+    datosBien: embarcacion?.nombre?.trim() || '',
+    tipo: embarcacion?.tipo || '',
+    descripcion: lineas[3],
+    xdescrip1: lineas[0],
+    xdescrip2: lineas[1],
+    xdescrip3: lineas[2],
+    xdescrip4: lineas[3],
+  };
+}
+
 export function EmbarcacionStep() {
   const embarcacion = useWizardStore(s => s.patrimoniales.embarcacion);
   const guardar = useWizardStore(s => s.setPatrimoniales);
@@ -47,23 +68,15 @@ export function EmbarcacionStep() {
   useEffect(() => {
     const validar = () => {
       if (!form.current?.reportValidity()) return false;
-      const lineas = grupos.map(grupo => grupo.flatMap(campo => {
-        const valor = embarcacion?.[campo.key]?.trim();
-        if (!valor) return [];
-        const texto = valor.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        return [campo.label + ': ' + texto];
-      }).join(' - '));
+      const { lineas, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
+        buildEmbarcacionDescripciones(embarcacion);
       const indice = lineas.findIndex(linea => linea.length > 250);
       if (indice >= 0) {
         setError('Acorta los datos de ' + grupos[indice].map(campo => campo.label).join(', ') +
           '. Juntos superan los 250 caracteres del certificado.');
         return false;
       }
-      guardar({
-        datosBien: embarcacion?.nombre?.trim() || '', tipo: embarcacion?.tipo || '',
-        descripcion: lineas[3], xdescrip1: lineas[0], xdescrip2: lineas[1],
-        xdescrip3: lineas[2], xdescrip4: lineas[3],
-      });
+      guardar({ datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
       return true;
     };
     const wizard = window as Window & { __validateStep3?: () => boolean };
@@ -72,7 +85,10 @@ export function EmbarcacionStep() {
   }, [embarcacion, guardar]);
 
   function actualizar(key: CampoEmbarcacion, valor: string) {
-    guardar({ embarcacion: { ...embarcacion, [key]: valor } });
+    const siguiente = { ...embarcacion, [key]: valor };
+    const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
+      buildEmbarcacionDescripciones(siguiente);
+    guardar({ embarcacion: siguiente, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
     setError('');
   }
 
