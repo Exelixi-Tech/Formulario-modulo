@@ -1,6 +1,7 @@
 import { useWizardStore } from '../store/wizardStore';
 import { getProductId } from './product';
 import type { FuneralPerson, OcrResult } from '../types';
+import { esTipoDocPersonaNatural } from './persona-natural';
 
 function digits(v?: string): string {
   return String(v ?? '').replace(/\D/g, '');
@@ -60,6 +61,7 @@ export function funeralOcrIdentityPatch(role: FuneralOcrRole): {
         : documents.cedula_beneficiario?.ocr;
   const person = personFromOcr(ocr);
   if (!person) return {};
+  if (role === 'asegurado' && !esTipoDocPersonaNatural(person.tipoDoc)) return {};
   const out: Record<string, string> = {};
   if (person.tipoDoc) out.tipoDoc = person.tipoDoc;
   if (person.identificacion) out.identificacion = person.identificacion;
@@ -93,7 +95,9 @@ export function applyFuneralOcrCedulas(): void {
   } = useWizardStore.getState();
 
   const tom = personFromOcr(documents.cedula?.ocr);
-  const tit = personFromOcr(documents.cedula_titular?.ocr);
+  // Titular y asegurados: solo persona natural; un RIF J/G/C leído por OCR no se aplica.
+  const titOcr = personFromOcr(documents.cedula_titular?.ocr);
+  const tit = titOcr && esTipoDocPersonaNatural(titOcr.tipoDoc) ? titOcr : null;
   const ben = personFromOcr(documents.cedula_beneficiario?.ocr);
 
   if (tom) {

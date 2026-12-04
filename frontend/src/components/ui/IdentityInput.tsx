@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { PERSON_FIELD_LIMITS } from '../../lib/field-limits';
 
@@ -64,13 +65,17 @@ export function IdentityInput({
 }: IdentityInputProps) {
   const esPasaporte = tipoDoc === 'P';
   const maxLen = esPasaporte ? Math.max(maxLength, PASAPORTE_MAX) : maxLength;
-  // Si ya viene J (OCR), se deja visible para que el usuario vea el valor y lo cambie.
+  // Sin allowJuridico (titular/asegurado de personas) solo se ofrece V/E/P; un J/G/C que llegue
+  // por OCR, Sis2000 o copia del tomador se vuelve V para no emitir un asegurado jurídico.
   const options = [
     ...NATIONALITY_OPTIONS,
     ...(allowJuridico && allowJuridicoGC ? JURIDICO_GC_OPTIONS : []),
-  ].filter(
-    (o) => allowJuridico || o.value !== 'J' || tipoDoc === 'J',
-  );
+  ].filter((o) => allowJuridico || o.value !== 'J');
+  const juridicoNoPermitido = !allowJuridico && ['J', 'G', 'C'].includes(tipoDoc);
+  useEffect(() => {
+    if (juridicoNoPermitido) onTipoDocChange('V');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [juridicoNoPermitido]);
   const soloDigitos =
     ['V', 'E', 'J'].includes(tipoDoc) || (allowJuridicoGC && ['G', 'C'].includes(tipoDoc));
   return (
@@ -85,7 +90,7 @@ export function IdentityInput({
       <div className="relative shrink-0">
         <select
           aria-label="Tipo de documento"
-          value={tipoDoc || 'V'}
+          value={juridicoNoPermitido ? 'V' : tipoDoc || 'V'}
           onChange={(e) => onTipoDocChange(e.target.value)}
           disabled={loading || readOnly}
           className={
