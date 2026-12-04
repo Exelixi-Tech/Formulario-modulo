@@ -34,6 +34,7 @@ export function TopStepper() {
   const metadataCanal = useWizardStore((s) => s.metadataCanal);
   // Tarjeta ya pagada en caja (Farmatodo): el paso Pago no existe en este flujo.
   const sinPasoPago = tarjetaYaPagada(metadataCanal);
+  const esEmbarcacion = String(metadataCanal?.cproducto ?? '').trim().toUpperCase() === 'EMB';
   const product = getProductConfig();
   const cotizadorRcv = isCotizadorFlow() && product.id === 'rcv';
   const [navigating, setNavigating] = useState(false);
@@ -70,7 +71,7 @@ export function TopStepper() {
         { n: 2, label: product.hasVehicle ? 'Emisión' : 'Tomador', Icon: UserCog },
         ...(product.hasVehicle
           ? [{ n: 3, label: 'Vehículo', Icon: Car }]
-          : [{ n: 3, label: product.id === 'patrimoniales' ? 'Bien' : 'Personas', Icon: product.id === 'patrimoniales' ? Building2 : Users }]),
+          : [{ n: 3, label: product.id === 'patrimoniales' ? (esEmbarcacion ? 'Embarcación' : 'Bien') : 'Personas', Icon: product.id === 'patrimoniales' ? Building2 : Users }]),
         { n: 4, label: 'Plan', Icon: ShieldCheck },
         ...(sinPasoPago ? [] : [{ n: 5, label: 'Pago', Icon: CreditCard }]),
       ];
