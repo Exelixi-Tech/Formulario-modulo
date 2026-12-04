@@ -222,7 +222,9 @@ export default function App() {
         product.hasVehicle
           ? 'Datos del cliente y vehículo guardados correctamente.'
           : usesPatrimonialesStep() || isPatrimoniales()
-            ? 'Datos del cliente y bien asegurado guardados correctamente.'
+            ? esEmbarcacion
+              ? 'Datos del cliente y embarcación guardados correctamente.'
+              : 'Datos del cliente y bien asegurado guardados correctamente.'
             : 'Datos del cliente y las personas guardados correctamente.',
       );
       if (product.exelixiCatalog) {
