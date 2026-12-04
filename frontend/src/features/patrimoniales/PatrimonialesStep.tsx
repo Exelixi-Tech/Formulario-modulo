@@ -4,7 +4,7 @@ import { Field, Input, Select, Textarea } from '../../components/ui/FormField';
 import { SectionCard } from '../emission/EmissionStep';
 import { Building2, Info } from 'lucide-react';
 import { toast } from '../../store/toastStore';
-import type { PatrimonialesData } from '../../types';
+type CampoBien = 'datosBien' | 'tipo' | 'descripcion';
 
 interface PatrimonialesErrors {
   datosBien?: string;
@@ -24,7 +24,7 @@ export function PatrimonialesStep() {
   const [errors, setErrors] = useState<PatrimonialesErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
-  const validateField = (field: keyof PatrimonialesData, value: string): string | undefined => {
+  const validateField = (field: CampoBien, value: string): string | undefined => {
     const val = (value || '').trim();
     switch (field) {
       case 'datosBien':
@@ -75,7 +75,7 @@ export function PatrimonialesStep() {
     };
   }, [validateAll]);
 
-  const handleChange = (field: keyof PatrimonialesData, value: string) => {
+  const handleChange = (field: CampoBien, value: string) => {
     setPatrimoniales({ [field]: value });
     if (touched[field]) {
       setErrors((prev) => ({
@@ -85,7 +85,7 @@ export function PatrimonialesStep() {
     }
   };
 
-  const handleBlur = (field: keyof PatrimonialesData) => {
+  const handleBlur = (field: CampoBien) => {
     setTouched((prev) => ({ ...prev, [field]: true }));
     setErrors((prev) => ({
       ...prev,
