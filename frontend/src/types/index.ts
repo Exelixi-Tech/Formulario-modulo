@@ -12,7 +12,15 @@ export type { DiligenciaState, TipoDiligencia } from '../lib/diligencia';
 /** Producto de seguro que se está suscribiendo en el flujo. */
 export type ProductId = 'rcv' | 'funerario' | 'patrimoniales' | 'bien';
 
+export type CampoEmbarcacion = 'nombre' | 'tipo' | 'marca' | 'modelo' | 'ano' | 'serial' | 'matricula'
+  | 'puerto' | 'uso' | 'arqueoBruto' | 'arqueoNeto' | 'motores' | 'nacionalidad' | 'adquisicion' | 'navegacion';
+
 export interface PatrimonialesData {
+  embarcacion?: Partial<Record<CampoEmbarcacion, string>>;
+  xdescrip1?: string;
+  xdescrip2?: string;
+  xdescrip3?: string;
+  xdescrip4?: string;
   datosBien: string;
   tipo: string;
   descripcion: string;
