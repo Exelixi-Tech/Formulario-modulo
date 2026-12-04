@@ -26,6 +26,7 @@ import {
   secondaryIdentificacionMax,
   validateSecondaryPersonIdentificacion,
 } from '../../lib/person-identificacion';
+import { validateTitularAseguradoNatural } from '../../lib/persona-natural';
 import { toast } from '../../store/toastStore';
 import { SectionCard } from '../emission/EmissionStep';
 import type { FuneralPerson } from '../../types';
@@ -319,7 +320,12 @@ export function FuneralStep() {
   // ── Validación ──────────────────────────────────────────────────────────
   const validatePerson = (p: FuneralPerson, isTitular: boolean): PersonErrors => {
     const e: PersonErrors = {};
-    if (isTitular) return e;
+    if (isTitular) {
+      // El titular (primer asegurado) nunca puede ser J/G/C: solo el tomador.
+      const natErr = validateTitularAseguradoNatural(p.tipoDoc, p.identificacion);
+      if (natErr) e.identificacion = natErr;
+      return e;
+    }
 
     const req = (v?: string) => !(v ?? '').trim();
     const len = (v?: string) => (v ?? '').trim().length;
