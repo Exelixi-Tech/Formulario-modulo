@@ -49,6 +49,7 @@ import {
   validatePasaporte,
   validateSecondaryPersonIdentificacion,
 } from '../../lib/person-identificacion';
+import { validateTitularAseguradoNatural } from '../../lib/persona-natural';
 import {
   beneficiarioJuridicoPermitido,
   resolvePersonaJuridica,
@@ -274,6 +275,8 @@ export function EmissionStep() {
   const { config: formConfig } = useProductConfig(EMPRESA_ID, producto, 'formulario');
   // Personas (funerario, vida, AP, salud…): profesión y ocupación del tomador y del titular.
   const personasProfesionFlow = (isFunerario() || usesFuneralStep()) && !exelixiFlow && !isCotizadorFlow();
+  // Titular y asegurados de personas: solo V/E/P (J/G/C solo el tomador), también en flujo catálogo Exélixi.
+  const personasNaturalesFlow = (isFunerario() || usesFuneralStep()) && !isCotizadorFlow();
   const pideProfesion = isRcvEmision || personasProfesionFlow;
   const showProfesion = pideProfesion && formConfig?.campos?.cprofesion?.activo !== false;
   const showOcupacion = pideProfesion && formConfig?.campos?.cocupacion?.activo !== false;
@@ -758,7 +761,7 @@ export function EmissionStep() {
       // RCV y tomador de personas con RIF J/G/C: nombre = razón social, sin apellido/sexo/estado civil.
       const { isJuridica, isJuridicaRcv } = juridicaDe(person.tipoDoc, prefix);
       // Personas: titular y asegurado son siempre persona natural (el RIF jurídico solo va en el tomador).
-      const soloPersonaNatural = personasProfesionFlow && prefix !== 'tom_';
+      const soloPersonaNatural = personasNaturalesFlow && prefix !== 'tom_';
       // Personas: tomador y titular admiten pasaporte con letras (cid completo + cci_rif dígitos). RCV no.
       const permitirPasaporteAlfanumerico =
         personasProfesionFlow && (prefix === 'tom_' || prefix === 'aseg_');
@@ -767,7 +770,12 @@ export function EmissionStep() {
         permitirAlfanumerico: permitirPasaporteAlfanumerico,
       });
 
-      if (opts?.secondaryIdent) {
+      const naturalErr = soloPersonaNatural
+        ? validateTitularAseguradoNatural(person.tipoDoc, person.identificacion)
+        : undefined;
+      if (naturalErr) {
+        e[`${prefix}identificacion`] = naturalErr;
+      } else if (opts?.secondaryIdent) {
         const idErr = validateSecondaryPersonIdentificacion(person.identificacion, person.tipoDoc, {
           soloPersonaNatural,
           permitirPasaporteAlfanumerico,
@@ -1008,7 +1016,7 @@ export function EmissionStep() {
     opts?: { secondaryIdent?: boolean; funeralInsured?: boolean },
   ) => {
     const { isJuridica, isJuridicaRcv } = juridicaDe(person.tipoDoc, prefix);
-    const soloPersonaNatural = personasProfesionFlow && prefix !== 'tom_';
+    const soloPersonaNatural = personasNaturalesFlow && prefix !== 'tom_';
 
     return (
     <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 animate-fade-in">

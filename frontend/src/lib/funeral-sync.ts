@@ -1,6 +1,7 @@
 import { useWizardStore } from '../store/wizardStore';
 import type { FuneralPerson, PersonData, TomadorData } from '../types';
 import { pickProfesionOcupacion } from './profesion-ocupacion';
+import { esTipoDocPersonaNatural } from './persona-natural';
 
 type PersonSource = TomadorData | PersonData | FuneralPerson;
 
@@ -21,6 +22,8 @@ export function syncTitularFromTomador(): void {
   const src: PersonSource = sameInsured !== false ? tomador : asegurado;
   const titular = funeral.asegurados[0];
   if (!titular || !src) return;
+  // Tomador jurídico (J/G/C): no puede ser el titular; se copian los datos de contacto pero no la identidad.
+  const srcJuridico = !esTipoDocPersonaNatural(src.tipoDoc);
 
   const peso = metricStr(asegurado.peso) || metricStr(src.peso) || metricStr(titular.peso);
   const estatura =
@@ -30,12 +33,12 @@ export function syncTitularFromTomador(): void {
     asegurados: [
       {
         ...titular,
-        tipoDoc: src.tipoDoc || 'V',
-        identificacion: src.identificacion,
-        nombre: src.nombre,
-        apellido: src.apellido,
-        fechaNac: src.fechaNac ?? '',
-        sexo: src.sexo ?? '',
+        tipoDoc: srcJuridico ? 'V' : src.tipoDoc || 'V',
+        identificacion: srcJuridico ? '' : src.identificacion,
+        nombre: srcJuridico ? '' : src.nombre,
+        apellido: srcJuridico ? '' : src.apellido,
+        fechaNac: srcJuridico ? '' : src.fechaNac ?? '',
+        sexo: srcJuridico ? '' : src.sexo ?? '',
         parentesco: '1',
         telefono: src.telefono,
         email: src.email,
