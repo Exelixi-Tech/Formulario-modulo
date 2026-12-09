@@ -1,3 +1,4 @@
+import { isEmbarcacionesMetadata } from './lib/embarcacion-ocr';
 import { useState, useEffect } from 'react';
 import { useWizardStore } from './store/wizardStore';
 import { TopStepper } from './components/TopStepper';
@@ -137,7 +138,7 @@ export default function App() {
 
   const { goTo, setMetadataCanal } = useWizardStore();
   const step = useWizardStore((s) => s.step);
-  const esEmbarcacion = useWizardStore((s) => String(s.metadataCanal?.cproducto ?? '').trim().toUpperCase() === 'EMB');
+  const esEmbarcacion = useWizardStore((s) => isEmbarcacionesMetadata(s.metadataCanal));
 
   useEffect(() => {
     applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {
@@ -246,7 +247,7 @@ export default function App() {
         title: 'Datos del vehículo',
         sub: 'Ingresa año, marca, modelo, versión y uso del vehículo para ver los planes RCV.',
       }
-    : esEmbarcacion && localStep === 3
+    : esEmbarcacion && isPatrimoniales() && localStep === 3
       ? { eyebrow: 'Paso 03 · Embarcación', title: 'Datos de la embarcación', sub: 'Identifica el bien asegurado.' }
       : getStepMeta(product, localStep);
 
