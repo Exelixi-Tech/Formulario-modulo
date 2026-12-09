@@ -1,4 +1,6 @@
-import { StrictMode, useEffect, type ReactNode } from 'react'
+import { isEmbarcacionesMetadata, mergeEmbarcacionFromOcr } from './lib/embarcacion-ocr'
+import { buildEmbarcacionDescripciones } from './features/patrimoniales/EmbarcacionStep'
+import { StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
@@ -12,7 +14,7 @@ import { applyFuneralOcrCedulas } from './lib/funeral-ocr-apply'
 import { isCotizadorFlow } from './lib/cotizador-flow'
 import { applyExelixiBranding } from './lib/exelixi-branding'
 import { useWizardStore } from './store/wizardStore'
-import { isFunerario, isRcv, usesFuneralStep } from './lib/product'
+import { isFunerario, isPatrimoniales, isRcv, usesFuneralStep } from './lib/product'
 import { applyMetadataFromNexusToken, getNexusTokenFromUrl } from './lib/nexus-token-client'
 import { mergeMarketplaceActorMetadata, rememberMarketplaceActorFromToken } from './lib/sso-metadata'
 import {
@@ -51,6 +53,7 @@ applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {
 });
 
 function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
+  const [bootstrapped, setBootstrapped] = useState(false);
   useEffect(() => {
     let cancelled = false;
 
@@ -132,12 +135,24 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
       }
       if (cancelled) return;
       runBootstrap();
-      // Emitir RCV desde cotización: después del OCR hidratado, fija vehículo/tomador y compara el carnet.
       void cargarCotizacionFormulario();
+      setBootstrapped(true);
     })();
 
     return () => { cancelled = true; };
   }, []);
+  const documents = useWizardStore(s => s.documents);
+  const esEmbarcacion = useWizardStore(s => isEmbarcacionesMetadata(s.metadataCanal));
+  useEffect(() => {
+    if (!bootstrapped || !esEmbarcacion || !isPatrimoniales()) return;
+    const store = useWizardStore.getState();
+    const current = store.patrimoniales.embarcacion ?? {};
+    const merged = mergeEmbarcacionFromOcr(current, store.documents);
+    if (merged === current) return;
+    const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
+      buildEmbarcacionDescripciones(merged);
+    store.setPatrimoniales({ embarcacion: merged, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
+  }, [bootstrapped, documents, esEmbarcacion]);
   return children;
 }
 

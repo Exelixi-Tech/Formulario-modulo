@@ -1,3 +1,5 @@
+import { isPatrimoniales } from './product';
+import { isEmbarcacionesMetadata, nauticalDocTypes } from './embarcacion-ocr';
 import { mergeExelixiWizardHandoff, type ExelixiWizardHandoff } from './exelixi-wizard-handoff';
 import type { DocType, DocumentState, TomadorData, VehicleData } from '../types';
 import {
@@ -260,6 +262,14 @@ export function applyExelixiOcrHandoff(
     }
   }
 
+  const store = useWizardStore.getState();
+  const meta = store.metadataCanal;
+  const hasProductMetadata = Boolean(String(meta?.cproducto ?? '').trim() || String(meta?.xform ?? '').trim());
+  const nauticalHandoff = isPatrimoniales() &&
+    isEmbarcacionesMetadata(hasProductMetadata ? meta : handoff.metadataCanal);
+  // Con sesión Nexus, los documentos recién hidratados pertenecen a esta emisión.
+  const hasBridgeOcr = Boolean(new URLSearchParams(window.location.search).get('sid')) &&
+    nauticalDocTypes.some(type => store.documents[type]?.status === 'done');
   const docTypes: OcrDocType[] = [
     'cedula',
     'cedula_titular',
@@ -268,6 +278,7 @@ export function applyExelixiOcrHandoff(
     'certificado',
     'rif',
     'pasaporte',
+    ...(nauticalHandoff && !hasBridgeOcr ? nauticalDocTypes.filter(type => handoff.ocrData[type]) : []),
   ];
   for (const type of docTypes) {
     const fields = handoff.ocrData[type];
@@ -358,6 +369,10 @@ export function applyExelixiOcrHandoff(
   }
 
   applyFuneralOcrCedulas();
+
+  if (nauticalHandoff && !hasProductMetadata && handoff.metadataCanal) {
+    store.setMetadataCanal({ ...store.metadataCanal, ...handoff.metadataCanal });
+  }
 
   if (isTarjetaOcrHandoff(handoff)) {
     const fromTarjeta = handoff.tarjeta ? metadataFromTarjetaHandoff(handoff.tarjeta) : {};
