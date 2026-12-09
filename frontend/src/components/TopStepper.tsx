@@ -1,3 +1,4 @@
+import { isEmbarcacionesMetadata } from '../lib/embarcacion-ocr';
 import { Fragment, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, FileText, UserCog, ShieldCheck, CreditCard, Car, Users, Building2,
@@ -34,7 +35,7 @@ export function TopStepper() {
   const metadataCanal = useWizardStore((s) => s.metadataCanal);
   // Tarjeta ya pagada en caja (Farmatodo): el paso Pago no existe en este flujo.
   const sinPasoPago = tarjetaYaPagada(metadataCanal);
-  const esEmbarcacion = String(metadataCanal?.cproducto ?? '').trim().toUpperCase() === 'EMB';
+  const esEmbarcacion = isEmbarcacionesMetadata(metadataCanal);
   const product = getProductConfig();
   const cotizadorRcv = isCotizadorFlow() && product.id === 'rcv';
   const [navigating, setNavigating] = useState(false);

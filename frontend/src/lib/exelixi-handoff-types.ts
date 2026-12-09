@@ -1,30 +1,20 @@
 import type { BuilderCatalogProduct } from './exelixi-catalog';
 import type { DiligenciaState } from './diligencia';
-import type { PersonData } from '../types';
+import type { DocType, NauticalOcrFields, PersonData } from '../types';
 
 export const EXELIXI_OCR_HANDOFF_KEY = 'exelixi_ocr_handoff';
 
-export type OcrDocType =
-  | 'cedula'
-  | 'cedula_titular'
-  | 'cedula_beneficiario'
-  | 'licencia'
-  | 'certificado'
-  | 'rif'
-  | 'pasaporte';
+export type OcrDocType = DocType;
 
-export interface OcrFields {
+export interface OcrFields extends NauticalOcrFields {
   nombre?: string;
   apellido?: string;
   identificacion?: string;
   tipoDoc?: string;
   placa?: string;
-  marca?: string;
-  modelo?: string;
   linea?: string;
   anio?: string;
   año?: string;
-  serial?: string;
   serialMotor?: string;
   cilindrada?: string;
   color?: string;
@@ -37,16 +27,12 @@ export interface OcrFields {
   estadoFiscal?: string | null;
   zonaPostal?: string | null;
   fechaInscripcion?: string | null;
-  fechaVencimiento?: string | null;
   nComprobante?: string | null;
   fechaNacimiento?: string;
   sexo?: string;
   estadoCivil?: string;
   numeroLicencia?: string;
-  propietario?: string;
   propietarioIdentificacion?: string;
-  identificacionPropietario?: string;
-  tipoDocPropietario?: string;
 }
 
 export interface ExelixiOcrHandoff {
