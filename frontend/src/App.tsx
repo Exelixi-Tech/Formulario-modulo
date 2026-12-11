@@ -1,3 +1,4 @@
+import { isEmbarcacionesMetadata, sanitizePatrimonialesForProduct } from './lib/embarcacion-ocr';
 import { useState, useEffect } from 'react';
 import { useWizardStore } from './store/wizardStore';
 import { TopStepper } from './components/TopStepper';
@@ -9,6 +10,7 @@ import { Button } from './components/ui/Button';
 import { EmissionStep } from './features/emission/EmissionStep';
 import { VehicleStep } from './features/vehicle/VehicleStep';
 import { FuneralStep } from './features/funeral/FuneralStep';
+import { EmbarcacionStep } from './features/patrimoniales/EmbarcacionStep';
 import { PatrimonialesStep } from './features/patrimoniales/PatrimonialesStep';
 import { getProductConfig, isFunerario, isPatrimoniales, isRcv, persistProductFromHints, skipsPersonasStep, usesFuneralStep, usesPatrimonialesStep, usesVehicleStep } from './lib/product';
 import { applyMetadataFromNexusToken } from './lib/nexus-token-client';
@@ -37,7 +39,9 @@ function buildExelixiWizardSnapshot(): Partial<ExelixiWizardHandoff> {
     beneficiario: snap.beneficiario,
     vehicle: snap.vehicle,
     funeral: snap.funeral,
-    ...(isPatrimoniales() ? { patrimoniales: snap.patrimoniales } : {}),
+    ...(isPatrimoniales() ? {
+      patrimoniales: sanitizePatrimonialesForProduct(snap.patrimoniales, isEmbarcacionesMetadata(snap.metadataCanal)),
+    } : {}),
     ocrDone: snap.ocrDone,
     diligencia: snap.diligencia,
   };
@@ -136,6 +140,7 @@ export default function App() {
 
   const { goTo, setMetadataCanal } = useWizardStore();
   const step = useWizardStore((s) => s.step);
+  const esEmbarcacion = useWizardStore((s) => isEmbarcacionesMetadata(s.metadataCanal));
 
   useEffect(() => {
     applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {
@@ -220,7 +225,9 @@ export default function App() {
         product.hasVehicle
           ? 'Datos del cliente y vehículo guardados correctamente.'
           : usesPatrimonialesStep() || isPatrimoniales()
-            ? 'Datos del cliente y bien asegurado guardados correctamente.'
+            ? esEmbarcacion
+              ? 'Datos del cliente y embarcación guardados correctamente.'
+              : 'Datos del cliente y bien asegurado guardados correctamente.'
             : 'Datos del cliente y las personas guardados correctamente.',
       );
       if (product.exelixiCatalog) {
@@ -242,7 +249,9 @@ export default function App() {
         title: 'Datos del vehículo',
         sub: 'Ingresa año, marca, modelo, versión y uso del vehículo para ver los planes RCV.',
       }
-    : getStepMeta(product, localStep);
+    : esEmbarcacion && isPatrimoniales() && localStep === 3
+      ? { eyebrow: 'Paso 03 · Embarcación', title: 'Datos de la embarcación', sub: 'Identifica el bien asegurado.' }
+      : getStepMeta(product, localStep);
 
   return (
     <div className="min-h-screen relative">
@@ -313,7 +322,7 @@ export default function App() {
                   usesFuneralStep() ? (
                     <FuneralStep />
                   ) : usesPatrimonialesStep() || isPatrimoniales() ? (
-                    <PatrimonialesStep />
+                    esEmbarcacion && isPatrimoniales() ? <EmbarcacionStep /> : <PatrimonialesStep />
                   ) : usesVehicleStep() ? (
                     <VehicleStep />
                   ) : null

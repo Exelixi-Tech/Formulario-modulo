@@ -5,14 +5,25 @@ export type DocType =
   | 'licencia'
   | 'certificado'
   | 'rif'
-  | 'pasaporte';
+  | 'pasaporte'
+  | 'embarcacion'
+  | 'renave'
+  | 'navegabilidad';
 
 export type { DiligenciaState, TipoDiligencia } from '../lib/diligencia';
 
 /** Producto de seguro que se está suscribiendo en el flujo. */
 export type ProductId = 'rcv' | 'funerario' | 'patrimoniales' | 'bien';
 
+export type CampoEmbarcacion = 'nombre' | 'tipo' | 'marca' | 'modelo' | 'ano' | 'serial' | 'matricula'
+  | 'puerto' | 'uso' | 'arqueoBruto' | 'arqueoNeto' | 'motores' | 'nacionalidad' | 'adquisicion' | 'navegacion';
+
 export interface PatrimonialesData {
+  embarcacion?: Partial<Record<CampoEmbarcacion, string>>;
+  xdescrip1?: string;
+  xdescrip2?: string;
+  xdescrip3?: string;
+  xdescrip4?: string;
   datosBien: string;
   tipo: string;
   descripcion: string;
@@ -30,7 +41,31 @@ export interface DocumentFile {
   url: string;
 }
 
-export interface OcrResult {
+export interface NauticalOcrFields {
+  documentoTipo?: 'embarcacion' | 'renave' | 'navegabilidad' | 'desconocido';
+  nombreEmbarcacion?: string | null;
+  matricula?: string | null;
+  tipoEmbarcacion?: string | null;
+  uso?: string | null;
+  marca?: string | null;
+  modelo?: string | null;
+  ano?: string | null;
+  serial?: string | null;
+  motores?: string | null;
+  arqueoBruto?: string | null;
+  arqueoNeto?: string | null;
+  puertoBase?: string | null;
+  nacionalidad?: string | null;
+  fechaAdquisicion?: string | null;
+  areaNavegacion?: string | null;
+  fechaVencimiento?: string | null;
+  propietario?: string | null;
+  identificacionPropietario?: string | null;
+  tipoDocPropietario?: string | null;
+  domicilioPropietario?: string | null;
+}
+
+export interface OcrResult extends NauticalOcrFields {
   nombre?: string;
   apellido?: string;
   identificacion?: string;
@@ -42,11 +77,8 @@ export interface OcrResult {
   categoria?: string;
   vencimiento?: string;
   placa?: string;
-  marca?: string;
-  modelo?: string;
   linea?: string;
   año?: string;
-  serial?: string;
   serialMotor?: string;
   cilindrada?: string;
   tipoCarnet?: 'nacional' | 'binacional';
@@ -59,7 +91,6 @@ export interface OcrResult {
   estadoFiscal?: string | null;
   zonaPostal?: string | null;
   fechaInscripcion?: string | null;
-  fechaVencimiento?: string | null;
   nComprobante?: string | null;
 }
 

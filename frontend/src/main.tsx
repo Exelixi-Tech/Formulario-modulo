@@ -1,4 +1,6 @@
-import { StrictMode, useEffect, type ReactNode } from 'react'
+import { isEmbarcacionesMetadata, syncEmbarcacionFromOcr } from './lib/embarcacion-ocr'
+import { buildEmbarcacionDescripciones } from './features/patrimoniales/EmbarcacionStep'
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
@@ -11,7 +13,7 @@ import { applyFuneralOcrCedulas } from './lib/funeral-ocr-apply'
 import { isCotizadorFlow } from './lib/cotizador-flow'
 import { applyExelixiBranding } from './lib/exelixi-branding'
 import { useWizardStore } from './store/wizardStore'
-import { isFunerario, isRcv, usesFuneralStep } from './lib/product'
+import { isFunerario, isPatrimoniales, isRcv, usesFuneralStep } from './lib/product'
 import { applyMetadataFromNexusToken, getNexusTokenFromUrl } from './lib/nexus-token-client'
 import { mergeMarketplaceActorMetadata, rememberMarketplaceActorFromToken } from './lib/sso-metadata'
 import { hydrateTarjetaMetadataCanal, isTarjetaRcvFlow, markTarjetaPublicSession } from './lib/rcv-tarjeta-flow'
@@ -34,6 +36,8 @@ applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {
 });
 
 function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
+  const [bootstrapped, setBootstrapped] = useState(false);
+  const nauticalOcrSignature = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
 
@@ -112,10 +116,36 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
       }
       if (cancelled) return;
       runBootstrap();
+      setBootstrapped(true);
     })();
 
     return () => { cancelled = true; };
   }, []);
+  const documents = useWizardStore(s => s.documents);
+  const esEmbarcacion = useWizardStore(s => isEmbarcacionesMetadata(s.metadataCanal));
+  useEffect(() => {
+    if (!bootstrapped || !esEmbarcacion || !isPatrimoniales()) return;
+    const store = useWizardStore.getState();
+    const current = store.patrimoniales.embarcacion ?? {};
+    let previousSignature = nauticalOcrSignature.current;
+    if (previousSignature === null) {
+      try {
+        previousSignature = sessionStorage.getItem('exelixi_embarcacion_ocr_sig') || '';
+      } catch { previousSignature = ''; }
+    }
+    const synced = syncEmbarcacionFromOcr(current, store.documents, previousSignature);
+    nauticalOcrSignature.current = synced.ocrSignature;
+    if (synced.ocrSignature) {
+      try {
+        sessionStorage.setItem('exelixi_embarcacion_ocr_sig', synced.ocrSignature);
+      } catch { /* ignore */ }
+    }
+    if (!synced.changed) return;
+    const merged = synced.embarcacion;
+    const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
+      buildEmbarcacionDescripciones(merged);
+    store.setPatrimoniales({ embarcacion: merged, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
+  }, [bootstrapped, documents, esEmbarcacion]);
   return children;
 }
 

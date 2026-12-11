@@ -470,7 +470,7 @@ function UploadDocCard({
  * Los datos son coherentes entre si (mismo titular, mismo vehiculo) para
  * que el resto del wizard sea creible.
  */
-const DEMO_FILES: Record<DocType, { name: string; mimeType: string; url: string }> = {
+const DEMO_FILES = {
   cedula: { name: 'cedula-demo.svg', mimeType: 'image/svg+xml', url: '/samples/cedula-demo.svg' },
   cedula_titular: { name: 'cedula-titular-demo.svg', mimeType: 'image/svg+xml', url: '/samples/cedula-demo.svg' },
   cedula_beneficiario: { name: 'cedula-benef-demo.svg', mimeType: 'image/svg+xml', url: '/samples/cedula-demo.svg' },
@@ -480,7 +480,9 @@ const DEMO_FILES: Record<DocType, { name: string; mimeType: string; url: string 
   pasaporte: { name: 'pasaporte-demo.svg', mimeType: 'image/svg+xml', url: '/samples/cedula-demo.svg' },
 };
 
-const DEMO_OCR: Record<DocType, Record<string, string>> = {
+type DemoDocType = keyof typeof DEMO_FILES;
+
+const DEMO_OCR: Record<DemoDocType, Record<string, string>> = {
   cedula: {
     nombre: 'Maria',
     apellido: 'Fernandez',
@@ -528,7 +530,7 @@ const DEMO_OCR: Record<DocType, Record<string, string>> = {
   pasaporte: {},
 };
 
-function makeDemoFile(type: DocType): DocumentFile {
+function makeDemoFile(type: DemoDocType): DocumentFile {
   const meta = DEMO_FILES[type];
   return {
     id: `demo-${type}-${Date.now()}`,
@@ -609,7 +611,7 @@ export function OcrStep() {
    * Esto garantiza que los demos funcionen siempre, incluso si Gemini esta caido
    * o sin cuota.
    */
-  async function loadDemoOne(type: DocType) {
+  async function loadDemoOne(type: DemoDocType) {
     setDocState(type, { status: 'uploading', progress: 0, error: undefined });
 
     for (let p = 10; p <= 100; p += 18) {
@@ -631,7 +633,7 @@ export function OcrStep() {
   async function loadAllDemos() {
     setLoadingDemo(true);
     try {
-      const order: DocType[] = ['cedula', 'licencia', 'certificado', 'rif'];
+      const order: DemoDocType[] = ['cedula', 'licencia', 'certificado', 'rif'];
       for (const t of order) {
         await loadDemoOne(t);
         await new Promise((r) => setTimeout(r, 200));

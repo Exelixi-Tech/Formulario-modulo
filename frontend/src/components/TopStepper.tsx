@@ -1,3 +1,4 @@
+import { isEmbarcacionesMetadata } from '../lib/embarcacion-ocr';
 import { Fragment, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, FileText, UserCog, ShieldCheck, CreditCard, Car, Users, Building2,
@@ -25,6 +26,7 @@ export function TopStepper() {
   const ocrDone = useWizardStore((s) => s.ocrDone);
   const documents = useWizardStore((s) => s.documents);
   const selectedPlan = useWizardStore((s) => s.selectedPlan);
+  const esEmbarcacion = useWizardStore((s) => isEmbarcacionesMetadata(s.metadataCanal));
   const product = getProductConfig();
   const cotizadorRcv = isCotizadorFlow() && product.id === 'rcv';
   const [navigating, setNavigating] = useState(false);
@@ -64,7 +66,7 @@ export function TopStepper() {
         ...(product.hasVehicle
           ? [{ n: 3, label: 'Vehículo', Icon: Car }]
           : product.id === 'patrimoniales' || product.id === 'bien' || product.usesPatrimonialesStep || product.usesBienStep
-            ? [{ n: 3, label: 'Patrimonial', Icon: Building2 }]
+            ? [{ n: 3, label: esEmbarcacion ? 'Embarcación' : 'Patrimonial', Icon: Building2 }]
             : [{ n: 3, label: 'Personas', Icon: Users }]),
         { n: 4, label: 'Plan', Icon: ShieldCheck },
         { n: 5, label: 'Pago', Icon: CreditCard },
