@@ -561,6 +561,20 @@ export function EmissionStep() {
     setHasBeneficiary(true);
   }, [checkFuneralFlow, funeral.beneficiarios, beneficiario, setFuneral, setHasBeneficiary]);
 
+  // Tomador J (personas / patrimoniales): solo consulta si Sis2000 ya tiene su beneficiario final (oculta el bloque BF).
+  const consultarBfYaCargado = useCallback(async (prefix: string, tipoDoc: string, identificacion: string) => {
+    if (prefix !== 'tom_' || !beneficiarioFinalActivo() || !exigeBeneficiarioFinal(tipoDoc)) return;
+    const dg = String(identificacion || '').replace(/[^0-9]/g, '');
+    if (!dg) return;
+    try {
+      const res = await searchProprietary(dg);
+      const f = (res.data ?? res.info) as unknown as { cbenefenj?: unknown } | undefined;
+      setBfYaCargado((st) => ({ ...st, [prefix]: res.success && Number(f?.cbenefenj ?? 0) > 0 ? dg : '' }));
+    } catch {
+      /* sin consulta: se pide el BF como siempre */
+    }
+  }, []);
+
   const lookupByCedula = useCallback(
     async (
       prefix: string,
@@ -572,18 +586,7 @@ export function EmissionStep() {
       // Funerario / personas: no consultar propietary RCV (placa/dueño). Solo para el tomador J se
       // consulta si Sis2000 ya tiene su beneficiario final (oculta el bloque BF); no rellena datos.
       if (isFunerario() || usesFuneralStep()) {
-        if (prefix === 'tom_' && beneficiarioFinalActivo() && exigeBeneficiarioFinal(tipoDoc)) {
-          const dg = String(identificacion || '').replace(/\D/g, '');
-          if (dg) {
-            try {
-              const res = await searchProprietary(dg);
-              const f = (res.data ?? res.info) as unknown as { cbenefenj?: unknown } | undefined;
-              setBfYaCargado((st) => ({ ...st, [prefix]: res.success && Number(f?.cbenefenj ?? 0) > 0 ? dg : '' }));
-            } catch {
-              /* sin consulta: se pide el BF como siempre */
-            }
-          }
-        }
+        await consultarBfYaCargado(prefix, tipoDoc, identificacion);
         return;
       }
 
@@ -675,7 +678,7 @@ export function EmissionStep() {
         setLookupLoading((s) => ({ ...s, [prefix]: false }));
       }
     },
-    [catalogs.sexos, catalogs.estadosCivil, catalogs.estados],
+    [catalogs.sexos, catalogs.estadosCivil, catalogs.estados, consultarBfYaCargado],
   );
 
   const checkFuneralCedula = useCallback(
@@ -1129,7 +1132,11 @@ export function EmissionStep() {
                   ? (id) => {
                     void runFuneralCedulaAuto(prefix, person.tipoDoc ?? 'V', id, person, setPerson);
                   }
-                  : undefined
+                  : bfFlow && prefix === 'tom_'
+                    ? (id) => {
+                      void consultarBfYaCargado(prefix, person.tipoDoc ?? 'V', id);
+                    }
+                    : undefined
             }
           />
         </Field>
