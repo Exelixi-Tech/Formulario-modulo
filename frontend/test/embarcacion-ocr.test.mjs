@@ -7,9 +7,12 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { isEmbarcacionesMetadata, extractEmbarcacionFromOcrDocs, mergeEmbarcacionFromOcr } =
+const {
+  isEmbarcacionesMetadata, extractEmbarcacionFromOcrDocs, mergeEmbarcacionFromOcr,
+  getNauticalOcrSignature, syncEmbarcacionFromOcr, sanitizePatrimonialesForProduct, todayYmd,
+} =
   await vite.ssrLoadModule('/src/lib/embarcacion-ocr.ts');
-const { buildEmbarcacionDescripciones } =
+const { buildEmbarcacionDescripciones, validateEmbarcacion } =
   await vite.ssrLoadModule('/src/features/patrimoniales/EmbarcacionStep.tsx');
 
 const licencia = { ocr: {
@@ -24,6 +27,11 @@ const renave = { ocr: {
   nombreEmbarcacion: 'ANGEL FALLS', matricula: 'ARSK-CA-0145', uso: 'BUQUE DE CARGA',
   serial: '9165190', arqueoNeto: '23950', fechaAdquisicion: '2025-10-02',
 } };
+
+const referenceDate = new Date(2026, 11, 11, 12);
+const validEmbarcacion = {
+  nombre: 'MAR AZUL', tipo: 'Motor', ano: '2026', matricula: 'ARSK-CA-0145', uso: 'Transporte de Carga',
+};
 
 test('reconoce la emisión por código o formulario', () => {
   for (const meta of [{ cproducto: 'EMB' }, { cproducto: ' emb ' }, { xform: 'FormEmbarcaciones' }]) {
@@ -87,6 +95,135 @@ test('conserva correcciones y borrados manuales al hidratar de nuevo', () => {
   assert.equal(data.serial, '9165190');
   assert.deepEqual(mergeEmbarcacionFromOcr(data, docs), data);
   assert.deepEqual(current, { nombre: 'Nombre corregido', matricula: '' });
+});
+
+test('las descripciones conservan texto plano y el límite cuenta caracteres reales', () => {
+  const summary = buildEmbarcacionDescripciones({ nombre: 'M&M', navegacion: '<Caribe & Atlántico>' });
+  assert.equal(summary.datosBien, 'M&M');
+  assert.equal(summary.xdescrip1, 'Nombre de embarcación: M&M');
+  assert.equal(summary.descripcion, 'Área de navegación: <Caribe & Atlántico>');
+  assert.doesNotMatch(summary.lineas.join(''), /&(?:amp|lt|gt);/);
+
+  const nombre = '&'.repeat(250 - 'Nombre de embarcación: '.length - ' - Tipo: Motor'.length);
+  const boundary = { ...validEmbarcacion, nombre };
+  assert.equal(buildEmbarcacionDescripciones(boundary).xdescrip1.length, 250);
+  assert.deepEqual(validateEmbarcacion(boundary, referenceDate), {});
+  assert.match(validateEmbarcacion({ ...boundary, nombre: nombre + '>' }, referenceDate).nombre, /250/);
+});
+
+test('el snapshot patrimonial general omite los campos náuticos sin mutar la entrada', () => {
+  const common = { datosBien: 'Apartamento', tipo: 'Residencial', descripcion: 'Bien asegurado' };
+  const input = Object.freeze({
+    ...common, embarcacion: { nombre: 'BARCO ANTERIOR' },
+    xdescrip1: 'uno', xdescrip2: 'dos', xdescrip3: 'tres', xdescrip4: 'cuatro', embarcacionOcrSig: 'previa',
+  });
+  assert.deepEqual(sanitizePatrimonialesForProduct(input, false), common);
+  assert.equal(sanitizePatrimonialesForProduct(input, true), input);
+  assert.equal(input.xdescrip1, 'uno');
+  assert.equal(input.embarcacion.nombre, 'BARCO ANTERIOR');
+});
+
+test('la firma OCR es determinística, exige done y detecta archivos o lecturas nuevos', () => {
+  assert.equal(getNauticalOcrSignature({}), '');
+  assert.equal(getNauticalOcrSignature({ embarcacion: { status: 'processing', ocr: patente.ocr } }), '');
+  assert.equal(getNauticalOcrSignature({ embarcacion: { status: 'done', ocr: {}, hash: 'sin-datos' } }), '');
+  assert.equal(getNauticalOcrSignature({ embarcacion: { status: 'done', ocr: { matricula: 'N/A', modelo: '--' } } }), '');
+  const doc = { ...patente, status: 'done', file: { id: 'uno', url: '/barco-uno.pdf' }, hash: 'hash-uno' };
+  const docs = { embarcacion: doc, renave: { ...renave, status: 'done' } };
+  const signature = getNauticalOcrSignature(docs);
+  assert.ok(signature);
+  assert.equal(getNauticalOcrSignature({ renave: docs.renave, embarcacion: doc }), signature);
+  for (const change of [
+    { file: { ...doc.file, id: 'dos' } }, { file: { ...doc.file, url: '/barco-dos.pdf' } },
+    { hash: 'hash-dos' }, { ocr: { ...doc.ocr, matricula: 'NUEVA-MATRICULA' } },
+  ]) {
+    assert.notEqual(getNauticalOcrSignature({ ...docs, embarcacion: { ...doc, ...change } }), signature);
+  }
+});
+
+test('documentos de un barco nuevo reemplazan la embarcación anterior completa', () => {
+  const old = Object.freeze({ nombre: 'BARCO VIEJO', matricula: 'VIEJA', marca: 'MARCA ANTERIOR' });
+  const docs = { embarcacion: { ...licencia, status: 'done', hash: 'nuevo-barco' } };
+  const result = syncEmbarcacionFromOcr(old, docs, 'firma-anterior', referenceDate);
+  assert.equal(result.changed, true);
+  assert.equal(result.ocrSignature, getNauticalOcrSignature(docs));
+  assert.deepEqual(result.embarcacion, extractEmbarcacionFromOcrDocs(docs, referenceDate));
+  assert.equal(result.embarcacion.nombre, 'LA CONSOLATA');
+  assert.equal(result.embarcacion.marca, undefined);
+  assert.equal(old.nombre, 'BARCO VIEJO');
+});
+
+test('la misma firma rellena campos vírgenes y conserva ediciones y borrados manuales', () => {
+  const docs = { embarcacion: { ...patente, status: 'done' }, renave: { ...renave, status: 'done' } };
+  const signature = getNauticalOcrSignature(docs);
+  const current = { nombre: 'CORREGIDO MANUALMENTE', matricula: '', tipo: 'Yate' };
+  const result = syncEmbarcacionFromOcr(current, docs, signature, referenceDate);
+  assert.equal(result.changed, true);
+  assert.equal(result.embarcacion.nombre, current.nombre);
+  assert.equal(result.embarcacion.matricula, '');
+  assert.equal(result.embarcacion.tipo, 'Yate');
+  assert.equal(result.embarcacion.serial, '9165190');
+  const repeated = syncEmbarcacionFromOcr(result.embarcacion, docs, signature, referenceDate);
+  assert.equal(repeated.changed, false);
+  assert.equal(repeated.embarcacion, result.embarcacion);
+  const empty = syncEmbarcacionFromOcr(current, {}, signature, referenceDate);
+  assert.equal(empty.changed, false);
+  assert.equal(empty.embarcacion, current);
+  assert.equal(empty.ocrSignature, signature);
+});
+
+test('valida todos los obligatorios con trim y permite opcionales vacíos', () => {
+  const required = ['nombre', 'tipo', 'ano', 'matricula', 'uso'];
+  assert.deepEqual(Object.keys(validateEmbarcacion({}, referenceDate)), required);
+  for (const key of required) {
+    const errors = validateEmbarcacion({ ...validEmbarcacion, [key]: '   ' }, referenceDate);
+    assert.ok(errors[key]);
+    assert.equal(Object.keys(errors).length, 1);
+  }
+  assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, adquisicion: '', arqueoBruto: ' ', arqueoNeto: '' }, referenceDate), {});
+});
+
+test('año OCR y validación manual usan 1900 y el año de la fecha de referencia', () => {
+  for (const ano of ['1900', '1997', '2026']) {
+    assert.equal(extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { ano } } }, referenceDate).ano, ano);
+    assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, ano }, referenceDate), {});
+  }
+  for (const ano of ['1899', '2027', '2100', '2026.5', 'abc', '026']) {
+    assert.equal(extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { ano } } }, referenceDate).ano, undefined);
+    assert.ok(validateEmbarcacion({ ...validEmbarcacion, ano }, referenceDate).ano);
+  }
+});
+
+test('adquisición OCR y manual rechazan futuras, formato incorrecto y fechas imposibles', () => {
+  assert.equal(todayYmd(referenceDate), '2026-12-11');
+  for (const adquisicion of ['2026-12-11', '2025-10-02', '2024-02-29']) {
+    const docs = { renave: { ocr: { fechaAdquisicion: adquisicion } } };
+    assert.equal(extractEmbarcacionFromOcrDocs(docs, referenceDate).adquisicion, adquisicion);
+    assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, adquisicion }, referenceDate), {});
+  }
+  for (const adquisicion of ['2026-12-12', '2027-01-01', '2025-02-29', '2026-02-31', '2026-2-01']) {
+    const docs = { renave: { ocr: { fechaAdquisicion: adquisicion } } };
+    assert.equal(extractEmbarcacionFromOcrDocs(docs, referenceDate).adquisicion, undefined);
+    assert.ok(validateEmbarcacion({ ...validEmbarcacion, adquisicion }, referenceDate).adquisicion);
+  }
+});
+
+test('rechaza arqueos negativos o no numéricos y acepta cero y decimales', () => {
+  for (const key of ['arqueoBruto', 'arqueoNeto']) {
+    for (const value of ['0', '2.50', '37709', '.5']) {
+      assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, [key]: value }, referenceDate), {});
+    }
+    for (const value of ['-1', '-0.5', 'abc', 'Infinity', 'NaN', '1,2,3', '0x10']) {
+      assert.ok(validateEmbarcacion({ ...validEmbarcacion, [key]: value }, referenceDate)[key]);
+    }
+  }
+});
+
+test('aplica el máximo de 250 caracteres en los cuatro grupos', () => {
+  for (const key of ['nombre', 'marca', 'motores', 'navegacion']) {
+    const errors = validateEmbarcacion({ ...validEmbarcacion, [key]: 'X'.repeat(251) }, referenceDate);
+    assert.ok(Object.values(errors).some(message => message.includes('250')));
+  }
 });
 
 test('restaura OCR y hashes desde el handoff local y respeta el expediente vigente del bridge', async t => {

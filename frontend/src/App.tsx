@@ -1,4 +1,4 @@
-import { isEmbarcacionesMetadata } from './lib/embarcacion-ocr';
+import { isEmbarcacionesMetadata, sanitizePatrimonialesForProduct } from './lib/embarcacion-ocr';
 import { useState, useEffect } from 'react';
 import { useWizardStore } from './store/wizardStore';
 import { TopStepper } from './components/TopStepper';
@@ -39,7 +39,9 @@ function buildExelixiWizardSnapshot(): Partial<ExelixiWizardHandoff> {
     beneficiario: snap.beneficiario,
     vehicle: snap.vehicle,
     funeral: snap.funeral,
-    ...(isPatrimoniales() ? { patrimoniales: snap.patrimoniales } : {}),
+    ...(isPatrimoniales() ? {
+      patrimoniales: sanitizePatrimonialesForProduct(snap.patrimoniales, isEmbarcacionesMetadata(snap.metadataCanal)),
+    } : {}),
     ocrDone: snap.ocrDone,
     diligencia: snap.diligencia,
   };
@@ -320,7 +322,7 @@ export default function App() {
                   usesFuneralStep() ? (
                     <FuneralStep />
                   ) : usesPatrimonialesStep() || isPatrimoniales() ? (
-                    esEmbarcacion ? <EmbarcacionStep /> : <PatrimonialesStep />
+                    esEmbarcacion && isPatrimoniales() ? <EmbarcacionStep /> : <PatrimonialesStep />
                   ) : usesVehicleStep() ? (
                     <VehicleStep />
                   ) : null
