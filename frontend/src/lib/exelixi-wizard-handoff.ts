@@ -8,6 +8,9 @@ export interface ExelixiWizardHandoff {
   asegurado?: unknown;
   hasBeneficiary?: boolean;
   beneficiario?: unknown;
+  /** Beneficiario final de J (contrato nest-api). */
+  beneficiario_final?: unknown;
+  beneficiario_final_titular?: unknown;
   vehicle?: unknown;
   funeral?: unknown;
   patrimoniales?: unknown;

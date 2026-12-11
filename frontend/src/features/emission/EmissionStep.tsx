@@ -32,7 +32,13 @@ import {
 } from '../../lib/map-proprietary';
 import { funeralOcrIdentityPatch, funeralRoleFromPrefix } from '../../lib/funeral-ocr-apply';
 import { toast } from '../../store/toastStore';
-import { User, Heart, ShieldAlert, FileText } from 'lucide-react';
+import { User, Heart, ShieldAlert, FileText, Users } from 'lucide-react';
+import { BeneficiarioFinalBlock } from './BeneficiarioFinalBlock';
+import {
+  exigeBeneficiarioFinal,
+  normalizarBeneficiarioFinal,
+  validateBeneficiarioFinal,
+} from '../../lib/beneficiario-final';
 import { formatTelefono, isValidPhonePrefix } from '../../lib/phone';
 import { PERSON_FIELD_LIMITS, clipPersonField } from '../../lib/field-limits';
 import {
@@ -265,6 +271,8 @@ export function EmissionStep() {
     funeral, setFuneral,
     diligencia, setDiligencia,
     metadataCanal,
+    beneficiario_final, setBeneficiarioFinal,
+    beneficiario_final_titular, setBeneficiarioFinalTitular,
   } = useWizardStore();
 
   const catalogs = useCatalogs();
@@ -291,6 +299,20 @@ export function EmissionStep() {
       patrimoniales: isPatrimoniales(),
       personas: personasProfesionFlow,
     });
+  // Beneficiario final (como SysIP): obligatorio si el tomador es J (G y C no entran), en RCV,
+  // patrimoniales y personas; en RCV también si el titular es J y distinto del tomador.
+  const bfFlow = isRcvEmision || isPatrimoniales() || usesPatrimonialesStep() || personasNaturalesFlow;
+  const bfTomador = bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc);
+  const bfTitular =
+    isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
+    && String(asegurado.identificacion ?? '').replace(/D/g, '')
+      !== String(tomador.identificacion ?? '').replace(/D/g, '');
+  useEffect(() => {
+    if (!bfTomador && beneficiario_final) setBeneficiarioFinal(null);
+  }, [bfTomador, beneficiario_final, setBeneficiarioFinal]);
+  useEffect(() => {
+    if (!bfTitular && beneficiario_final_titular) setBeneficiarioFinalTitular(null);
+  }, [bfTitular, beneficiario_final_titular, setBeneficiarioFinalTitular]);
   /** Personas: tomador jurídico no puede ser el asegurado (titular siempre persona natural). */
   const tomadorPjPersonas = personasProfesionFlow && esPJ;
   useEffect(() => {
@@ -952,6 +974,18 @@ export function EmissionStep() {
       validatePerson(beneficiario, 'benef_', { secondaryIdent: true });
     }
 
+    // Beneficiario final: obligatorio para tomador J y titular J (distinto del tomador).
+    const bfErrs = (
+      bf: typeof beneficiario_final,
+      prefix: 'bf' | 'bft',
+      docs: Array<string | undefined>,
+    ) => {
+      const be = validateBeneficiarioFinal(bf, docs);
+      for (const [k, msg] of Object.entries(be)) if (msg) e[`${prefix}_${k}`] = msg;
+    };
+    if (bfTomador) bfErrs(beneficiario_final, 'bf', [tomador.identificacion]);
+    if (bfTitular) bfErrs(beneficiario_final_titular, 'bft', [asegurado.identificacion]);
+
     // Declaración de fe + Términos y Condiciones (mismas de las emisiones La Mundial).
     // Funerario/personas tiene su propia aceptación en el cuestionario.
     if (!checkFuneralFlow) {
@@ -967,6 +1001,11 @@ export function EmissionStep() {
     if (Object.keys(e).length > 0) {
       focusClientError(e);
       return false;
+    }
+    // Deja en el estado la forma exacta del contrato (sin claves vacías).
+    if (bfTomador && beneficiario_final) setBeneficiarioFinal(normalizarBeneficiarioFinal(beneficiario_final));
+    if (bfTitular && beneficiario_final_titular) {
+      setBeneficiarioFinalTitular(normalizarBeneficiarioFinal(beneficiario_final_titular));
     }
 
     if (checkFuneralFlow) {
@@ -1295,6 +1334,24 @@ export function EmissionStep() {
           })}
         </SectionCard>
 
+        {bfTomador && (
+          <SectionCard
+            Icon={Users}
+            title="Beneficiario final"
+            description="Obligatorio para empresas (RIF J)."
+            statusLabel="Obligatorio"
+            statusTone="warning"
+          >
+            <BeneficiarioFinalBlock
+              prefix="bf"
+              dePersona="de la empresa tomadora"
+              value={beneficiario_final}
+              onChange={setBeneficiarioFinal}
+              errors={errors}
+            />
+          </SectionCard>
+        )}
+
         {/* Declaración Legal */}
         <SectionCard
           Icon={ShieldAlert}
@@ -1386,6 +1443,24 @@ export function EmissionStep() {
               })}
           </SectionCard>
         </div>
+
+        {bfTitular && (
+          <SectionCard
+            Icon={Users}
+            title="Beneficiario final del titular"
+            description="El titular es una empresa (RIF J)."
+            statusLabel="Obligatorio"
+            statusTone="warning"
+          >
+            <BeneficiarioFinalBlock
+              prefix="bft"
+              dePersona="de la empresa titular"
+              value={beneficiario_final_titular}
+              onChange={setBeneficiarioFinalTitular}
+              errors={errors}
+            />
+          </SectionCard>
+        )}
 
         {checkFuneralFlow && sinBeneficiarios ? null : checkFuneralFlow ? (
           <SectionCard
