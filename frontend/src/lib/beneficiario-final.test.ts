@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   BENEFICIARIO_FINAL_VACIO,
   exigeBeneficiarioFinal,
+  beneficiarioFinalActivo,
   normalizarBeneficiarioFinal,
   validateBeneficiarioFinal,
 } from './beneficiario-final.ts';
@@ -67,4 +68,10 @@ test('normaliza a la forma del contrato sin claves vacías', () => {
     normalizarBeneficiarioFinal({ tipo_cedula: 'J', rif: '400849020', nombre: 'Acme', apellido: 'x', sexo: 'M' }),
     { tipo_cedula: 'J', rif: '400849020', nombre: 'Acme' },
   );
+});
+
+test('bandera VITE_BF_JURIDICO: off por defecto, required/1/true activan', () => {
+  assert.equal(beneficiarioFinalActivo(''), false);
+  for (const v of ['required', '1', 'true', 'TRUE']) assert.equal(beneficiarioFinalActivo(v), true);
+  for (const v of ['off', '0', 'false', 'avisar']) assert.equal(beneficiarioFinalActivo(v), false);
 });

@@ -39,6 +39,7 @@ import { User, Heart, ShieldAlert, FileText, Users } from 'lucide-react';
 import { BeneficiarioFinalBlock } from './BeneficiarioFinalBlock';
 import {
   exigeBeneficiarioFinal,
+  beneficiarioFinalActivo,
   normalizarBeneficiarioFinal,
   validateBeneficiarioFinal,
 } from '../../lib/beneficiario-final';
@@ -305,12 +306,17 @@ export function EmissionStep() {
     });
   // Beneficiario final (como SysIP): obligatorio si el tomador es J (G y C no entran), en RCV,
   // patrimoniales y personas; en RCV también si el titular es J y distinto del tomador.
-  const bfFlow = isRcvEmision || isPatrimoniales() || usesPatrimonialesStep() || personasNaturalesFlow;
-  const bfTomador = bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc);
+  const soloDigitos = (v: unknown) => String(v ?? '').replace(/D/g, '');
+  const bfFlow = beneficiarioFinalActivo() && (isRcvEmision || isPatrimoniales() || usesPatrimonialesStep() || personasNaturalesFlow);
+  // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj), no se pide: nest-api no lo pisa.
+  const [bfYaCargado, setBfYaCargado] = useState<Record<string, string>>({});
+  const bfTomador =
+    bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc)
+    && bfYaCargado.tom_ !== soloDigitos(tomador.identificacion);
   const bfTitular =
-    isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
-    && String(asegurado.identificacion ?? '').replace(/D/g, '')
-      !== String(tomador.identificacion ?? '').replace(/D/g, '');
+    bfFlow && isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
+    && soloDigitos(asegurado.identificacion) !== soloDigitos(tomador.identificacion)
+    && bfYaCargado.aseg_ !== soloDigitos(asegurado.identificacion);
   useEffect(() => {
     if (!bfTomador && beneficiario_final) setBeneficiarioFinal(null);
   }, [bfTomador, beneficiario_final, setBeneficiarioFinal]);
@@ -590,6 +596,12 @@ export function EmissionStep() {
           }
         }
 
+        {
+          const r = row as unknown as { clientAtr?: unknown; cbenefenj?: unknown } | undefined;
+          const atr = Array.isArray(r?.clientAtr) ? r?.clientAtr[0] : r?.clientAtr;
+          const cb = Number((atr as { cbenefenj?: unknown } | undefined)?.cbenefenj ?? r?.cbenefenj ?? 0);
+          setBfYaCargado((st) => ({ ...st, [prefix]: cb > 0 ? digits : '' }));
+        }
         if (!row) {
           lastLookupCid.current[prefix] = cid;
           toast.info(
