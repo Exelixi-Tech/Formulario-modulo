@@ -351,6 +351,10 @@ export interface WizardState {
   pagador: PersonData;
   hasBeneficiary: boolean;
   beneficiario: PersonData;
+  /** Beneficiario final del tomador J (contrato nest-api `beneficiario_final`). null si no aplica. */
+  beneficiario_final: import('../lib/beneficiario-final').BeneficiarioFinal | null;
+  /** Beneficiario final del titular J distinto del tomador (solo RCV; `beneficiario_final_titular`). */
+  beneficiario_final_titular: import('../lib/beneficiario-final').BeneficiarioFinal | null;
   hasDriver: boolean;
   conductor: PersonData;
   vehicle: VehicleData;

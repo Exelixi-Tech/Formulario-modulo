@@ -37,6 +37,8 @@ function buildExelixiWizardSnapshot(): Partial<ExelixiWizardHandoff> {
     asegurado: snap.asegurado,
     hasBeneficiary: snap.hasBeneficiary,
     beneficiario: snap.beneficiario,
+    beneficiario_final: snap.beneficiario_final,
+    beneficiario_final_titular: snap.beneficiario_final_titular,
     vehicle: snap.vehicle,
     funeral: snap.funeral,
     ocrDone: snap.ocrDone,
