@@ -307,7 +307,7 @@ export function EmissionStep() {
   // Beneficiario final (como SysIP): obligatorio si el tomador es J (G y C no entran), en RCV,
   // patrimoniales y personas; en RCV también si el titular es J y distinto del tomador.
   const soloDigitos = (v: unknown) => String(v ?? '').replace(/D/g, '');
-  const bfFlow = beneficiarioFinalActivo() && (isRcvEmision || isPatrimoniales() || usesPatrimonialesStep() || personasNaturalesFlow);
+  const bfFlow = beneficiarioFinalActivo() && (isRcvEmision || isPatrimoniales() || personasNaturalesFlow);
   // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj), no se pide: nest-api no lo pisa.
   const [bfYaCargado, setBfYaCargado] = useState<Record<string, string>>({});
   const bfTomador =
