@@ -1,6 +1,6 @@
-import { isEmbarcacionesMetadata, mergeEmbarcacionFromOcr } from './lib/embarcacion-ocr'
+import { isEmbarcacionesMetadata, syncEmbarcacionFromOcr } from './lib/embarcacion-ocr'
 import { buildEmbarcacionDescripciones } from './features/patrimoniales/EmbarcacionStep'
-import { StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
@@ -54,6 +54,7 @@ applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {
 
 function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
   const [bootstrapped, setBootstrapped] = useState(false);
+  const nauticalOcrSignature = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
 
@@ -147,8 +148,21 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
     if (!bootstrapped || !esEmbarcacion || !isPatrimoniales()) return;
     const store = useWizardStore.getState();
     const current = store.patrimoniales.embarcacion ?? {};
-    const merged = mergeEmbarcacionFromOcr(current, store.documents);
-    if (merged === current) return;
+    let previousSignature = nauticalOcrSignature.current;
+    if (previousSignature === null) {
+      try {
+        previousSignature = sessionStorage.getItem('exelixi_embarcacion_ocr_sig') || '';
+      } catch { previousSignature = ''; }
+    }
+    const synced = syncEmbarcacionFromOcr(current, store.documents, previousSignature);
+    nauticalOcrSignature.current = synced.ocrSignature;
+    if (synced.ocrSignature) {
+      try {
+        sessionStorage.setItem('exelixi_embarcacion_ocr_sig', synced.ocrSignature);
+      } catch { /* ignore */ }
+    }
+    if (!synced.changed) return;
+    const merged = synced.embarcacion;
     const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
       buildEmbarcacionDescripciones(merged);
     store.setPatrimoniales({ embarcacion: merged, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
