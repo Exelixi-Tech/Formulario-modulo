@@ -4,6 +4,7 @@ import { Field, Input, Select, Textarea } from '../../components/ui/FormField';
 import { SectionCard } from '../emission/EmissionStep';
 import { Building2, Info } from 'lucide-react';
 import { toast } from '../../store/toastStore';
+import type { PatrimonialesData } from '../../types';
 type CampoBien = 'datosBien' | 'tipo' | 'descripcion';
 
 interface PatrimonialesErrors {
@@ -17,6 +18,15 @@ const TIPO_OPTIONS = [
   { value: 'Areas comunes', label: 'Áreas comunes' },
 ];
 
+const NAUTICAL_FIELDS_CLEAR: Partial<PatrimonialesData> & { embarcacionOcrSig?: string } = {
+  embarcacion: undefined,
+  xdescrip1: undefined,
+  xdescrip2: undefined,
+  xdescrip3: undefined,
+  xdescrip4: undefined,
+  embarcacionOcrSig: undefined,
+};
+
 export function PatrimonialesStep() {
   const patrimoniales = useWizardStore((s) => s.patrimoniales) ?? {
     datosBien: '',
@@ -27,6 +37,15 @@ export function PatrimonialesStep() {
 
   const [errors, setErrors] = useState<PatrimonialesErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (
+      patrimoniales.embarcacion !== undefined || patrimoniales.xdescrip1 !== undefined
+      || patrimoniales.xdescrip2 !== undefined || patrimoniales.xdescrip3 !== undefined
+      || patrimoniales.xdescrip4 !== undefined
+      || ('embarcacionOcrSig' in patrimoniales && patrimoniales.embarcacionOcrSig !== undefined)
+    ) setPatrimoniales(NAUTICAL_FIELDS_CLEAR);
+  }, [patrimoniales, setPatrimoniales]);
 
   const validateField = (field: CampoBien, value: string): string | undefined => {
     const val = (value || '').trim();
@@ -48,6 +67,7 @@ export function PatrimonialesStep() {
   };
 
   const validateAll = useCallback((): boolean => {
+    setPatrimoniales(NAUTICAL_FIELDS_CLEAR);
     const nextErrors: PatrimonialesErrors = {};
     const eDatos = validateField('datosBien', patrimoniales.datosBien);
     if (eDatos) nextErrors.datosBien = eDatos;
@@ -67,7 +87,7 @@ export function PatrimonialesStep() {
       return false;
     }
     return true;
-  }, [patrimoniales]);
+  }, [patrimoniales, setPatrimoniales]);
 
   // Exponer validación al flujo del Wizard en App.tsx (__validateStep3)
   useEffect(() => {
@@ -80,7 +100,7 @@ export function PatrimonialesStep() {
   }, [validateAll]);
 
   const handleChange = (field: CampoBien, value: string) => {
-    setPatrimoniales({ [field]: value });
+    setPatrimoniales({ ...NAUTICAL_FIELDS_CLEAR, [field]: value });
     if (touched[field]) {
       setErrors((prev) => ({
         ...prev,
