@@ -36,6 +36,17 @@ export const BENEFICIARIO_FINAL_VACIO = (): BeneficiarioFinal => ({
 const soloDigitos = (v?: string) => String(v ?? '').replace(/\D/g, '');
 
 /** El BF solo se exige cuando el documento es J (G y C no entran). */
+/**
+ * Bandera de build (VITE_BF_JURIDICO): off (defecto, comportamiento de hoy) | required (1/true).
+ * Debe coincidir con NEST_BF_JURIDICO de nest-api.
+ */
+export function beneficiarioFinalActivo(raw?: unknown): boolean {
+  const v = raw === undefined
+    ? (import.meta as unknown as { env?: Record<string, unknown> }).env?.VITE_BF_JURIDICO
+    : raw;
+  return ['required', '1', 'true'].includes(String(v ?? 'off').trim().toLowerCase());
+}
+
 export function exigeBeneficiarioFinal(tipoDoc?: string): boolean {
   return String(tipoDoc ?? '').trim().toUpperCase() === 'J';
 }
