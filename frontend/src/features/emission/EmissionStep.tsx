@@ -302,7 +302,7 @@ export function EmissionStep() {
     });
   // Beneficiario final (como SysIP): obligatorio si el tomador es J (G y C no entran), en RCV,
   // patrimoniales y personas; en RCV también si el titular es J y distinto del tomador.
-  const soloDigitos = (v: unknown) => String(v ?? '').replace(/D/g, '');
+  const soloDigitos = (v: unknown) => String(v ?? '').replace(/\D/g, '');
   const bfFlow = beneficiarioFinalActivo() && (isRcvEmision || isPatrimoniales() || usesPatrimonialesStep() || personasNaturalesFlow);
   // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj), no se pide: nest-api no lo pisa.
   const [bfYaCargado, setBfYaCargado] = useState<Record<string, string>>({});
@@ -566,8 +566,23 @@ export function EmissionStep() {
       _current: PersonFormPatch,
       setPerson: (patch: PersonFormPatch) => void,
     ) => {
-      // Funerario / personas: no consultar propietary RCV (placa/dueño).
-      if (isFunerario() || usesFuneralStep()) return;
+      // Funerario / personas: no consultar propietary RCV (placa/dueño). Solo para el tomador J se
+      // consulta si Sis2000 ya tiene su beneficiario final (oculta el bloque BF); no rellena datos.
+      if (isFunerario() || usesFuneralStep()) {
+        if (prefix === 'tom_' && beneficiarioFinalActivo() && exigeBeneficiarioFinal(tipoDoc)) {
+          const dg = String(identificacion || '').replace(/\D/g, '');
+          if (dg) {
+            try {
+              const res = await searchProprietary(dg);
+              const f = (res.data ?? res.info) as unknown as { cbenefenj?: unknown } | undefined;
+              setBfYaCargado((st) => ({ ...st, [prefix]: res.success && Number(f?.cbenefenj ?? 0) > 0 ? dg : '' }));
+            } catch {
+              /* sin consulta: se pide el BF como siempre */
+            }
+          }
+        }
+        return;
+      }
 
       const digits = String(identificacion || '').replace(/\D/g, '');
       if (digits.length < 1) return;
