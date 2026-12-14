@@ -20,6 +20,8 @@ export interface BeneficiarioFinal {
   fnac?: string;
   sexo?: 'M' | 'F' | '';
   estado_civil?: string;
+  /** true solo cuando el J ya tenía otro BF y el usuario indicó que cambió (nest-api lo reemplaza). */
+  reemplazar?: boolean;
 }
 
 export const BENEFICIARIO_FINAL_VACIO = (): BeneficiarioFinal => ({
@@ -106,6 +108,7 @@ export function normalizarBeneficiarioFinal(bf: BeneficiarioFinal): Beneficiario
     rif: soloDigitos(bf.rif),
     nombre: String(bf.nombre ?? '').trim(),
   };
+  if (bf.reemplazar === true) out.reemplazar = true;
   if (tipo === 'J') return out;
   const put = (k: 'segundo_nombre' | 'apellido' | 'segundo_apellido' | 'fnac' | 'estado_civil') => {
     const v = String(bf[k] ?? '').trim();
@@ -118,4 +121,52 @@ export function normalizarBeneficiarioFinal(bf: BeneficiarioFinal): Beneficiario
   put('estado_civil');
   if (bf.sexo === 'M' || bf.sexo === 'F') out.sexo = bf.sexo;
   return out;
+}
+
+/** BF que Sis2000 ya tiene asociado al J (viene de nest-api: beneficiario_final_actual). */
+export interface BeneficiarioFinalActual {
+  nombre: string;
+  /** Documento con letra (ej. V-12345678); vacío si no se pudo leer. */
+  documento: string;
+}
+
+export type BfDecision = '' | 'mismo' | 'cambio';
+
+/**
+ * Lee el BF ya asociado desde la fila de búsqueda del cliente.
+ * Devuelve null si el J no tiene BF; si lo tiene pero no se pudo leer el detalle,
+ * devuelve {nombre:'', documento:''} (la tarjeta muestra solo «tiene BF»).
+ */
+export function leerBeneficiarioFinalActual(row: unknown): BeneficiarioFinalActual | null {
+  const r = (row ?? {}) as Record<string, unknown>;
+  const atrRaw = r.clientAtr;
+  const atr = (Array.isArray(atrRaw) ? atrRaw[0] : atrRaw) as Record<string, unknown> | undefined;
+  const cb = Number(atr?.cbenefenj ?? r.cbenefenj ?? 0);
+  if (!(cb > 0)) return null;
+  const a = (r.beneficiario_final_actual ?? null) as Record<string, unknown> | null;
+  const nombre = String(a?.nombre ?? atr?.cbenefenj_nombre ?? '').trim();
+  const cid = String(a?.cid ?? atr?.cbenefenj_cid ?? '').trim();
+  return { nombre, documento: cid };
+}
+
+/** «NOMBRE · DOCUMENTO» para la tarjeta; omite lo que falte. */
+export function etiquetaBeneficiarioFinalActual(a: BeneficiarioFinalActual | null | undefined): string {
+  if (!a) return '';
+  return [a.nombre, a.documento].filter(Boolean).join(' · ');
+}
+
+export type BfEstado = 'nuevo' | 'preguntar' | 'mismo' | 'cambio';
+
+/**
+ * Qué muestra el formulario para un J:
+ *  - nuevo: sin BF en Sis2000 -> se pide el bloque (como siempre).
+ *  - preguntar: tiene BF y no ha respondido -> tarjeta «¿Sigue siendo el mismo?».
+ *  - mismo: no se manda bloque BF.
+ *  - cambio: se pide el bloque vacío y viaja con reemplazar: true.
+ */
+export function estadoBeneficiarioFinal(tieneBf: boolean, decision: BfDecision): BfEstado {
+  if (!tieneBf) return 'nuevo';
+  if (decision === 'mismo') return 'mismo';
+  if (decision === 'cambio') return 'cambio';
+  return 'preguntar';
 }

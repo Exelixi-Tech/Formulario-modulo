@@ -9,6 +9,9 @@ import {
   exigeBeneficiarioFinal,
   beneficiarioFinalActivo,
   normalizarBeneficiarioFinal,
+  estadoBeneficiarioFinal,
+  leerBeneficiarioFinalActual,
+  etiquetaBeneficiarioFinalActual,
   validateBeneficiarioFinal,
 } from './beneficiario-final.ts';
 
@@ -74,4 +77,34 @@ test('bandera VITE_BF_JURIDICO: off por defecto, required/1/true activan', () =>
   assert.equal(beneficiarioFinalActivo(''), false);
   for (const v of ['required', '1', 'true', 'TRUE']) assert.equal(beneficiarioFinalActivo(v), true);
   for (const v of ['off', '0', 'false', 'avisar']) assert.equal(beneficiarioFinalActivo(v), false);
+});
+
+test('estado: J sin BF pide el bloque; con BF pregunta; mismo no pide; cambió pide', () => {
+  assert.equal(estadoBeneficiarioFinal(false, ''), 'nuevo');
+  assert.equal(estadoBeneficiarioFinal(false, 'mismo'), 'nuevo');
+  assert.equal(estadoBeneficiarioFinal(true, ''), 'preguntar');
+  assert.equal(estadoBeneficiarioFinal(true, 'mismo'), 'mismo');
+  assert.equal(estadoBeneficiarioFinal(true, 'cambio'), 'cambio');
+});
+
+test('leer BF actual: sin BF, con BF y detalle, con BF sin detalle', () => {
+  assert.equal(leerBeneficiarioFinalActual({ cbenefenj: 0 }), null);
+  assert.equal(leerBeneficiarioFinalActual(undefined), null);
+  const a = leerBeneficiarioFinalActual({
+    cbenefenj: 1,
+    beneficiario_final_actual: { cci_rif: 12345678, cid: 'V-12345678', tipo: 'N', nombre: 'Ana Pérez' },
+  });
+  assert.deepEqual(a, { nombre: 'Ana Pérez', documento: 'V-12345678' });
+  assert.equal(etiquetaBeneficiarioFinalActual(a), 'Ana Pérez · V-12345678');
+  assert.deepEqual(leerBeneficiarioFinalActual({ cbenefenj: 1, beneficiario_final_actual: null }), { nombre: '', documento: '' });
+  const b = leerBeneficiarioFinalActual({ clientAtr: [{ cbenefenj: 555, cbenefenj_nombre: 'Acme CA', cbenefenj_cid: 'J-400849020' }] });
+  assert.equal(etiquetaBeneficiarioFinalActual(b), 'Acme CA · J-400849020');
+});
+
+test('normalizar conserva reemplazar:true y lo omite si no aplica', () => {
+  const base = { tipo_cedula: 'V' as const, rif: '12.345.678', nombre: 'Ana', apellido: 'Pérez' };
+  assert.equal(normalizarBeneficiarioFinal({ ...base, reemplazar: true }).reemplazar, true);
+  assert.equal('reemplazar' in normalizarBeneficiarioFinal(base), false);
+  assert.equal('reemplazar' in normalizarBeneficiarioFinal({ ...base, reemplazar: false }), false);
+  assert.equal(normalizarBeneficiarioFinal({ tipo_cedula: 'J', rif: '400849020', nombre: 'X CA', reemplazar: true }).reemplazar, true);
 });
