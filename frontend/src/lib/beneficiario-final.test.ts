@@ -13,6 +13,13 @@ import {
   leerBeneficiarioFinalActual,
   etiquetaBeneficiarioFinalActual,
   validateBeneficiarioFinal,
+  validateCadenaBeneficiarioFinal,
+  cadenaBfTieneErrores,
+  normalizarCadenaBeneficiarioFinal,
+  parseConsultaBf,
+  bfNecesitaAnidado,
+  claveBf,
+  type BfConsultas,
 } from './beneficiario-final.ts';
 
 const HOY = '2026-12-10';
@@ -107,4 +114,91 @@ test('normalizar conserva reemplazar:true y lo omite si no aplica', () => {
   assert.equal('reemplazar' in normalizarBeneficiarioFinal(base), false);
   assert.equal('reemplazar' in normalizarBeneficiarioFinal({ ...base, reemplazar: false }), false);
   assert.equal(normalizarBeneficiarioFinal({ tipo_cedula: 'J', rif: '400849020', nombre: 'X CA', reemplazar: true }).reemplazar, true);
+});
+
+// ---- Cadena J -> J -> V ----
+const V1 = { tipo_cedula: 'V' as const, rif: '12345678', nombre: 'Juan', apellido: 'Pérez' };
+const J2 = { tipo_cedula: 'J' as const, rif: '500100200', nombre: 'Holding CA' };
+const J3 = { tipo_cedula: 'J' as const, rif: '500100300', nombre: 'Otra CA' };
+const J4 = { tipo_cedula: 'J' as const, rif: '500100400', nombre: 'Cuarta CA' };
+const consultaJ = (tiene: boolean, rif = '500100200') => ({
+  existe: true, tipo: 'J', nombre: 'HOLDING, C.A.', tiene_bf: tiene, cid: `J-${rif}`, bf_nombre: tiene ? 'JUAN PEREZ' : '',
+});
+const sinErrores = (bf: unknown, c: BfConsultas = {}, prohib: string[] = ['400849020']) =>
+  !cadenaBfTieneErrores(validateCadenaBeneficiarioFinal(bf as never, prohib, c, HOY));
+
+test('parseConsultaBf: off, inexistente y J con BF', () => {
+  assert.equal(parseConsultaBf({ activo: false }), null);
+  assert.equal(parseConsultaBf(undefined), null);
+  assert.equal(parseConsultaBf({ activo: true, existe: false, nombre: null })?.existe, false);
+  const c = parseConsultaBf({ activo: true, existe: true, tipo: 'J', nombre: 'HOLDING', tiene_bf: true, cid: 'J-1',
+    beneficiario_final: { nombre: 'JUAN PEREZ' } });
+  assert.deepEqual([c?.tiene_bf, c?.bf_nombre], [true, 'JUAN PEREZ']);
+  assert.equal(parseConsultaBf({ activo: true, existe: true, tipo: 'N', tiene_bf: null })?.tiene_bf, null);
+});
+
+test('J existente con BF: la cadena termina y no pide más', () => {
+  const c = { [claveBf('J', '500100200')]: consultaJ(true) };
+  assert.equal(sinErrores({ tipo_cedula: 'J', rif: '500100200', nombre: '' }, c), true);
+  assert.equal(bfNecesitaAnidado(J2, c[claveBf('J', '500100200')]), false);
+});
+
+test('J nuevo o sin consulta: exige datos y su BF anidado', () => {
+  const niv = validateCadenaBeneficiarioFinal(J2, ['400849020'], {}, HOY);
+  assert.equal(niv.length, 2);
+  assert.ok(niv[1].errores.rif && niv[1].errores.nombre && niv[1].errores.apellido);
+  assert.equal(sinErrores({ ...J2, beneficiario_final: V1 }), true);
+});
+
+test('J existente sin BF: pide el anidado pero no sus datos', () => {
+  const c = { [claveBf('J', '500100200')]: consultaJ(false) };
+  const niv = validateCadenaBeneficiarioFinal({ tipo_cedula: 'J', rif: '500100200', nombre: '' }, [], c, HOY);
+  assert.deepEqual(niv[0].errores, {});
+  assert.equal(niv.length, 2);
+  assert.ok(niv[1].errores.rif);
+});
+
+test('V existente: no se piden nombre ni apellido', () => {
+  const c = { [claveBf('V', '12345678')]: { existe: true, tipo: 'N', nombre: 'JUAN PEREZ', tiene_bf: null, cid: 'V-12345678', bf_nombre: '' } };
+  assert.equal(sinErrores({ tipo_cedula: 'V', rif: '12345678', nombre: '' }, c), true);
+});
+
+test('repetidos: tomador, por documento y por cid', () => {
+  assert.ok(!sinErrores({ ...J2, beneficiario_final: { ...V1, rif: '400849020' } }));
+  assert.ok(!sinErrores({ ...J2, beneficiario_final: { ...J3, rif: '500100200', beneficiario_final: V1 } }));
+  const c = { [claveBf('J', '500100300')]: consultaJ(false, '400849020') };
+  const niv = validateCadenaBeneficiarioFinal({ ...J2, beneficiario_final: { ...J3, beneficiario_final: V1 } }, ['400849020'], c, HOY);
+  assert.ok(niv[1].errores.rif);
+});
+
+test('profundidad: J-J-J-V ok; un cuarto J falla', () => {
+  assert.equal(sinErrores({ ...J2, beneficiario_final: { ...J3, beneficiario_final: V1 } }), true);
+  const niv = validateCadenaBeneficiarioFinal(
+    { ...J2, beneficiario_final: { ...J3, beneficiario_final: { ...J4, beneficiario_final: V1 } } }, [], {}, HOY);
+  assert.equal(niv.length, 3);
+  assert.match(niv[2].errores.cadena ?? '', /Máximo 3 niveles/);
+});
+
+test('normalizar cadena: existente con BF corta; existente V solo documento; reemplazar solo nivel 1', () => {
+  const c: BfConsultas = {
+    [claveBf('J', '500100200')]: consultaJ(true),
+    [claveBf('V', '12345678')]: { existe: true, tipo: 'N', nombre: 'JUAN PEREZ', tiene_bf: null, cid: 'V-12345678', bf_nombre: '' },
+  };
+  assert.deepEqual(
+    normalizarCadenaBeneficiarioFinal({ ...J2, reemplazar: true, beneficiario_final: V1 }, c),
+    { tipo_cedula: 'J', rif: '500100200', nombre: 'HOLDING, C.A.', reemplazar: true });
+  assert.deepEqual(
+    normalizarCadenaBeneficiarioFinal({ ...V1, apellido: '' }, c),
+    { tipo_cedula: 'V', rif: '12345678', nombre: 'JUAN PEREZ' });
+  const n = normalizarCadenaBeneficiarioFinal(
+    { ...J2, reemplazar: true, beneficiario_final: { ...J3, reemplazar: true, beneficiario_final: { ...V1, sexo: 'M', fnac: '' } } }, {});
+  assert.equal(n.reemplazar, true);
+  assert.equal(n.beneficiario_final?.reemplazar, undefined);
+  assert.deepEqual(n.beneficiario_final?.beneficiario_final,
+    { tipo_cedula: 'V', rif: '12345678', nombre: 'Juan', apellido: 'Pérez', sexo: 'M' });
+});
+
+test('retrocompatible: V de un nivel sin consultas es igual que antes', () => {
+  assert.deepEqual(normalizarCadenaBeneficiarioFinal(V1), normalizarBeneficiarioFinal(V1));
+  assert.equal(sinErrores(V1), true);
 });

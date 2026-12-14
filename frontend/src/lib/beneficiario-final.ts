@@ -22,6 +22,8 @@ export interface BeneficiarioFinal {
   estado_civil?: string;
   /** true solo cuando el J ya tenía otro BF y el usuario indicó que cambió (nest-api lo reemplaza). */
   reemplazar?: boolean;
+  /** Cadena J→J→V: BF propio de este J (J que no existe o no tiene BF). `reemplazar` solo cuenta en el nivel 1. */
+  beneficiario_final?: BeneficiarioFinal;
 }
 
 export const BENEFICIARIO_FINAL_VACIO = (): BeneficiarioFinal => ({
@@ -54,7 +56,7 @@ export function exigeBeneficiarioFinal(tipoDoc?: string): boolean {
 }
 
 export type BeneficiarioFinalErrors = Partial<Record<
-  'tipo_cedula' | 'rif' | 'nombre' | 'apellido' | 'fnac' | 'sexo',
+  'tipo_cedula' | 'rif' | 'nombre' | 'apellido' | 'fnac' | 'sexo' | 'cadena',
   string
 >>;
 
@@ -169,4 +171,136 @@ export function estadoBeneficiarioFinal(tieneBf: boolean, decision: BfDecision):
   if (decision === 'mismo') return 'mismo';
   if (decision === 'cambio') return 'cambio';
   return 'preguntar';
+}
+
+// ---------------------------------------------------------------------------
+// Cadena J -> J -> V (hasta 3 niveles debajo del tomador)
+// ---------------------------------------------------------------------------
+
+/** Máximo de niveles de BF debajo del tomador/titular (J-J-J-V). Igual que nest-api. */
+export const BF_MAX_NIVELES = 3;
+
+/** Resultado de `POST /v1/beneficiario-final/consulta` (ya normalizado para la pantalla). */
+export interface BfConsulta {
+  existe: boolean;
+  /** ipersona de Sis2000: N, J, G o C. */
+  tipo: string;
+  nombre: string;
+  /** Solo J: true/false; otros tipos: null. */
+  tiene_bf: boolean | null;
+  /** Documento con letra (cid) para comparar repetidos. */
+  cid: string;
+  bf_nombre: string;
+}
+
+/** Caché por documento: clave = claveBf(tipo, rif). undefined = sin consultar (o consulta fallida). */
+export type BfConsultas = Record<string, BfConsulta | undefined>;
+
+export const claveBf = (tipo?: string, rif?: string) =>
+  `${String(tipo ?? '').trim().toUpperCase()}${soloDigitos(rif)}`;
+
+/** Convierte la respuesta de nest-api; null si no aplica (bandera off, sin datos). */
+export function parseConsultaBf(data: unknown): BfConsulta | null {
+  const d = (data ?? null) as Record<string, unknown> | null;
+  if (!d || d.activo === false) return null;
+  const bf = (d.beneficiario_final ?? null) as Record<string, unknown> | null;
+  return {
+    existe: d.existe === true,
+    tipo: String(d.tipo ?? ''),
+    nombre: String(d.nombre ?? '').trim(),
+    tiene_bf: typeof d.tiene_bf === 'boolean' ? d.tiene_bf : null,
+    cid: String(d.cid ?? '').trim(),
+    bf_nombre: String(bf?.nombre ?? '').trim(),
+  };
+}
+
+/** Cliente que ya existe en Sis2000: basta el documento (no se piden más datos). */
+export const bfYaExiste = (c?: BfConsulta | null): boolean => c?.existe === true;
+
+/** J que ya existe y ya tiene su BF: la cadena termina aquí. */
+export const bfTerminaCadena = (c?: BfConsulta | null): boolean =>
+  c?.existe === true && c.tiene_bf === true;
+
+/** Un J necesita su propio BF salvo que ya exista con BF (sin consulta se asume que sí lo necesita). */
+export function bfNecesitaAnidado(bf: BeneficiarioFinal | null | undefined, c?: BfConsulta | null): boolean {
+  return String(bf?.tipo_cedula ?? '').toUpperCase() === 'J' && !bfTerminaCadena(c);
+}
+
+export interface CadenaBfNivel {
+  nivel: number;
+  bf: BeneficiarioFinal;
+  errores: BeneficiarioFinalErrors;
+}
+
+/**
+ * Valida toda la cadena en pantalla (antes de emitir). Devuelve un elemento por nivel
+ * (índice 0 = nivel 1). Un nivel que ya existe en Sis2000 solo exige tipo y documento válidos.
+ * Repetidos: por documento (dígitos) y por cid de la consulta, incluidos los documentos del tomador.
+ */
+export function validateCadenaBeneficiarioFinal(
+  bf: BeneficiarioFinal | null | undefined,
+  docsProhibidos: Array<string | undefined>,
+  consultas: BfConsultas = {},
+  hoyIso: string = new Date().toISOString().slice(0, 10),
+): CadenaBfNivel[] {
+  const out: CadenaBfNivel[] = [];
+  const vistos: string[] = docsProhibidos.map((d) => soloDigitos(d)).filter(Boolean);
+  let actual: BeneficiarioFinal | undefined = bf ?? BENEFICIARIO_FINAL_VACIO();
+  for (let nivel = 1; actual && nivel <= BF_MAX_NIVELES; nivel++) {
+    const c = consultas[claveBf(actual.tipo_cedula, actual.rif)];
+    let errores = validateBeneficiarioFinal(actual, vistos, hoyIso);
+    if (bfYaExiste(c)) {
+      // Datos personales no se piden: solo tipo y documento.
+      errores = {
+        ...(errores.tipo_cedula ? { tipo_cedula: errores.tipo_cedula } : {}),
+        ...(errores.rif ? { rif: errores.rif } : {}),
+      };
+    }
+    const cidDigits = soloDigitos(c?.cid);
+    if (!errores.rif && cidDigits && vistos.includes(cidDigits)) {
+      errores.rif = 'El beneficiario final no puede ser la misma persona o empresa';
+    }
+    out.push({ nivel, bf: actual, errores });
+    const dg = soloDigitos(actual.rif);
+    if (dg) vistos.push(dg);
+    if (cidDigits) vistos.push(cidDigits);
+    if (!bfNecesitaAnidado(actual, c)) break;
+    if (nivel === BF_MAX_NIVELES) {
+      errores.cadena =
+        `Máximo ${BF_MAX_NIVELES} niveles: el del nivel ${nivel} debe ser una persona natural o una empresa que ya tenga beneficiario final`;
+      break;
+    }
+    actual = actual.beneficiario_final ?? BENEFICIARIO_FINAL_VACIO();
+  }
+  return out;
+}
+
+/** Hay algún error en la cadena. */
+export const cadenaBfTieneErrores = (niveles: CadenaBfNivel[]): boolean =>
+  niveles.some((n) => Object.values(n.errores).some(Boolean));
+
+/**
+ * Forma final del payload con cadena anidada. Cliente existente: solo tipo, documento y nombre;
+ * J que ya tiene BF: sin anidado. `reemplazar` solo en el nivel 1.
+ */
+export function normalizarCadenaBeneficiarioFinal(
+  bf: BeneficiarioFinal,
+  consultas: BfConsultas = {},
+  nivel = 1,
+): BeneficiarioFinal {
+  const c = consultas[claveBf(bf.tipo_cedula, bf.rif)];
+  let out = normalizarBeneficiarioFinal(bf);
+  if (bfYaExiste(c)) {
+    out = {
+      tipo_cedula: out.tipo_cedula,
+      rif: out.rif,
+      nombre: c?.nombre || out.nombre,
+      ...(out.reemplazar ? { reemplazar: true } : {}),
+    };
+  }
+  if (nivel > 1) delete out.reemplazar;
+  if (bfNecesitaAnidado(bf, c) && bf.beneficiario_final && nivel < BF_MAX_NIVELES) {
+    out.beneficiario_final = normalizarCadenaBeneficiarioFinal(bf.beneficiario_final, consultas, nivel + 1);
+  }
+  return out;
 }

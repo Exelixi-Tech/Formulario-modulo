@@ -22,7 +22,7 @@ import {
   isPersonaJuridica,
   preClasificarDiligencia,
 } from '../../lib/diligencia';
-import { searchProprietary } from '../../lib/api';
+import { consultarBeneficiarioFinal, searchProprietary } from '../../lib/api';
 import {
   buildProprietaryCid,
   mapProprietaryToPerson,
@@ -42,8 +42,10 @@ import {
   leerBeneficiarioFinalActual,
   type BeneficiarioFinalActual,
   type BfDecision,
-  normalizarBeneficiarioFinal,
-  validateBeneficiarioFinal,
+  normalizarCadenaBeneficiarioFinal,
+  validateCadenaBeneficiarioFinal,
+  claveBf,
+  type BfConsultas,
 } from '../../lib/beneficiario-final';
 import { formatTelefono, isValidPhonePrefix } from '../../lib/phone';
 import { PERSON_FIELD_LIMITS, clipPersonField } from '../../lib/field-limits';
@@ -333,6 +335,17 @@ export function EmissionStep() {
   const bfPreguntaTitular = bfEsJTitular && bfEstadoTitular === 'preguntar';
   const bfCambioTomador = bfEsJTomador && bfEstadoTomador === 'cambio';
   const bfCambioTitular = bfEsJTitular && bfEstadoTitular === 'cambio';
+  // Cadena J→J→V: consulta a Sis2000 por documento (si existe no se piden sus datos).
+  const [bfConsultas, setBfConsultas] = useState<BfConsultas>({});
+  const bfConsultados = useRef<Set<string>>(new Set());
+  const consultarBf = useCallback((tipo: string, rif: string) => {
+    const k = claveBf(tipo, rif);
+    if (bfConsultados.current.has(k)) return;
+    bfConsultados.current.add(k);
+    void consultarBeneficiarioFinal(tipo, rif.replace(/\D/g, '')).then((c) => {
+      if (c) setBfConsultas((st) => ({ ...st, [k]: c }));
+    });
+  }, []);
   const decidirBf = (prefix: string, doc: string, valor: BfDecision) =>
     setBfDecision((st) => ({ ...st, [prefix]: { doc, valor } }));
   const registrarBf = (prefix: string, digits: string, row: unknown) => {
@@ -1031,8 +1044,11 @@ export function EmissionStep() {
       prefix: 'bf' | 'bft',
       docs: Array<string | undefined>,
     ) => {
-      const be = validateBeneficiarioFinal(bf, docs);
-      for (const [k, msg] of Object.entries(be)) if (msg) e[`${prefix}_${k}`] = msg;
+      // Toda la cadena (nivel 1 = bf_*, nivel n = bfN_*): repetidos, profundidad y datos.
+      for (const { nivel, errores } of validateCadenaBeneficiarioFinal(bf, docs, bfConsultas)) {
+        const ek = nivel === 1 ? prefix : `${prefix}${nivel}`;
+        for (const [k, msg] of Object.entries(errores)) if (msg) e[`${ek}_${k}`] = msg;
+      }
     };
     if (bfPreguntaTomador) e.bf_decision = 'Indica si el beneficiario final sigue siendo el mismo';
     if (bfPreguntaTitular) e.bft_decision = 'Indica si el beneficiario final sigue siendo el mismo';
@@ -1057,12 +1073,14 @@ export function EmissionStep() {
     }
     // Deja en el estado la forma exacta del contrato (sin claves vacías).
     if (bfTomador && beneficiario_final) {
-      setBeneficiarioFinal(normalizarBeneficiarioFinal(
-        bfCambioTomador ? { ...beneficiario_final, reemplazar: true } : { ...beneficiario_final, reemplazar: false }));
+      setBeneficiarioFinal(normalizarCadenaBeneficiarioFinal(
+        bfCambioTomador ? { ...beneficiario_final, reemplazar: true } : { ...beneficiario_final, reemplazar: false },
+        bfConsultas));
     }
     if (bfTitular && beneficiario_final_titular) {
-      setBeneficiarioFinalTitular(normalizarBeneficiarioFinal(
-        bfCambioTitular ? { ...beneficiario_final_titular, reemplazar: true } : { ...beneficiario_final_titular, reemplazar: false }));
+      setBeneficiarioFinalTitular(normalizarCadenaBeneficiarioFinal(
+        bfCambioTitular ? { ...beneficiario_final_titular, reemplazar: true } : { ...beneficiario_final_titular, reemplazar: false },
+        bfConsultas));
     }
 
     if (checkFuneralFlow) {
@@ -1418,6 +1436,9 @@ export function EmissionStep() {
               value={beneficiario_final}
               onChange={(v) => setBeneficiarioFinal(bfCambioTomador ? { ...v, reemplazar: true } : v)}
               errors={errors}
+              consultas={bfConsultas}
+              onConsultar={consultarBf}
+              titulo={tomador.nombre}
             />}
           </SectionCard>
         )}
@@ -1537,6 +1558,9 @@ export function EmissionStep() {
               value={beneficiario_final_titular}
               onChange={(v) => setBeneficiarioFinalTitular(bfCambioTitular ? { ...v, reemplazar: true } : v)}
               errors={errors}
+              consultas={bfConsultas}
+              onConsultar={consultarBf}
+              titulo={asegurado.nombre}
             />}
           </SectionCard>
         )}
