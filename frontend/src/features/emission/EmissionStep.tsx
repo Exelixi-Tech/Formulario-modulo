@@ -37,9 +37,14 @@ import { funeralOcrIdentityPatch, funeralRoleFromPrefix } from '../../lib/funera
 import { toast } from '../../store/toastStore';
 import { User, Heart, ShieldAlert, FileText, Users } from 'lucide-react';
 import { BeneficiarioFinalBlock } from './BeneficiarioFinalBlock';
+import { BeneficiarioFinalPregunta } from './BeneficiarioFinalPregunta';
 import {
   exigeBeneficiarioFinal,
   beneficiarioFinalActivo,
+  estadoBeneficiarioFinal,
+  leerBeneficiarioFinalActual,
+  type BeneficiarioFinalActual,
+  type BfDecision,
   normalizarBeneficiarioFinal,
   validateBeneficiarioFinal,
 } from '../../lib/beneficiario-final';
@@ -308,15 +313,37 @@ export function EmissionStep() {
   // patrimoniales y personas; en RCV también si el titular es J y distinto del tomador.
   const bfFlow = beneficiarioFinalActivo() && (isRcvEmision || isPatrimoniales() || personasNaturalesFlow);
   const soloDigitos = (v: unknown) => String(v ?? '').replace(/\D/g, '');
-  // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj), no se pide: nest-api no lo pisa.
+  // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj) se pregunta «¿Sigue siendo el mismo?»:
+  // «Sí» no manda bloque; «No, cambió» pide el bloque vacío y viaja con reemplazar: true.
   const [bfYaCargado, setBfYaCargado] = useState<Record<string, string>>({});
-  const bfTomador =
-    bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc)
-    && bfYaCargado.tom_ !== soloDigitos(tomador.identificacion);
-  const bfTitular =
+  const [bfActual, setBfActual] = useState<Record<string, BeneficiarioFinalActual | null>>({});
+  // La respuesta vale solo para el documento consultado (si cambia el documento, se vuelve a preguntar).
+  const [bfDecision, setBfDecision] = useState<Record<string, { doc: string; valor: BfDecision }>>({});
+  const bfDecisionDe = (prefix: string, doc: string): BfDecision =>
+    bfDecision[prefix]?.doc === doc ? bfDecision[prefix].valor : '';
+  const bfEsJTomador = bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc);
+  const bfEsJTitular =
     bfFlow && isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
-    && soloDigitos(asegurado.identificacion) !== soloDigitos(tomador.identificacion)
-    && bfYaCargado.aseg_ !== soloDigitos(asegurado.identificacion);
+    && soloDigitos(asegurado.identificacion) !== soloDigitos(tomador.identificacion);
+  const bfDecTom = bfDecisionDe('tom_', soloDigitos(tomador.identificacion));
+  const bfDecTit = bfDecisionDe('aseg_', soloDigitos(asegurado.identificacion));
+  const bfEstadoTomador = estadoBeneficiarioFinal(
+    bfYaCargado.tom_ === soloDigitos(tomador.identificacion), bfDecTom);
+  const bfEstadoTitular = estadoBeneficiarioFinal(
+    bfYaCargado.aseg_ === soloDigitos(asegurado.identificacion), bfDecTit);
+  const bfTomador = bfEsJTomador && (bfEstadoTomador === 'nuevo' || bfEstadoTomador === 'cambio');
+  const bfTitular = bfEsJTitular && (bfEstadoTitular === 'nuevo' || bfEstadoTitular === 'cambio');
+  const bfPreguntaTomador = bfEsJTomador && bfEstadoTomador === 'preguntar';
+  const bfPreguntaTitular = bfEsJTitular && bfEstadoTitular === 'preguntar';
+  const bfCambioTomador = bfEsJTomador && bfEstadoTomador === 'cambio';
+  const bfCambioTitular = bfEsJTitular && bfEstadoTitular === 'cambio';
+  const decidirBf = (prefix: string, doc: string, valor: BfDecision) =>
+    setBfDecision((st) => ({ ...st, [prefix]: { doc, valor } }));
+  const registrarBf = (prefix: string, digits: string, row: unknown) => {
+    const actual = leerBeneficiarioFinalActual(row);
+    setBfYaCargado((st) => ({ ...st, [prefix]: actual ? digits : '' }));
+    setBfActual((st) => ({ ...st, [prefix]: actual }));
+  };
   useEffect(() => {
     if (!bfTomador && beneficiario_final) setBeneficiarioFinal(null);
   }, [bfTomador, beneficiario_final, setBeneficiarioFinal]);
@@ -568,8 +595,7 @@ export function EmissionStep() {
     if (!dg) return;
     try {
       const res = await searchProprietary(dg);
-      const f = (res.data ?? res.info) as unknown as { cbenefenj?: unknown } | undefined;
-      setBfYaCargado((st) => ({ ...st, [prefix]: res.success && Number(f?.cbenefenj ?? 0) > 0 ? dg : '' }));
+      registrarBf(prefix, dg, res.success ? (res.data ?? res.info) : null);
     } catch {
       /* sin consulta: se pide el BF como siempre */
     }
@@ -614,12 +640,7 @@ export function EmissionStep() {
           }
         }
 
-        {
-          const r = row as unknown as { clientAtr?: unknown; cbenefenj?: unknown } | undefined;
-          const atr = Array.isArray(r?.clientAtr) ? r?.clientAtr[0] : r?.clientAtr;
-          const cb = Number((atr as { cbenefenj?: unknown } | undefined)?.cbenefenj ?? r?.cbenefenj ?? 0);
-          setBfYaCargado((st) => ({ ...st, [prefix]: cb > 0 ? digits : '' }));
-        }
+        registrarBf(prefix, digits, row);
         if (!row) {
           lastLookupCid.current[prefix] = cid;
           toast.info(
@@ -979,6 +1000,8 @@ export function EmissionStep() {
       const be = validateBeneficiarioFinal(bf, docs);
       for (const [k, msg] of Object.entries(be)) if (msg) e[`${prefix}_${k}`] = msg;
     };
+    if (bfPreguntaTomador) e.bf_decision = 'Indica si el beneficiario final sigue siendo el mismo';
+    if (bfPreguntaTitular) e.bft_decision = 'Indica si el beneficiario final sigue siendo el mismo';
     if (bfTomador) bfErrs(beneficiario_final, 'bf', [tomador.identificacion]);
     if (bfTitular) bfErrs(beneficiario_final_titular, 'bft', [asegurado.identificacion]);
 
@@ -999,9 +1022,13 @@ export function EmissionStep() {
       return false;
     }
     // Deja en el estado la forma exacta del contrato (sin claves vacías).
-    if (bfTomador && beneficiario_final) setBeneficiarioFinal(normalizarBeneficiarioFinal(beneficiario_final));
+    if (bfTomador && beneficiario_final) {
+      setBeneficiarioFinal(normalizarBeneficiarioFinal(
+        bfCambioTomador ? { ...beneficiario_final, reemplazar: true } : { ...beneficiario_final, reemplazar: false }));
+    }
     if (bfTitular && beneficiario_final_titular) {
-      setBeneficiarioFinalTitular(normalizarBeneficiarioFinal(beneficiario_final_titular));
+      setBeneficiarioFinalTitular(normalizarBeneficiarioFinal(
+        bfCambioTitular ? { ...beneficiario_final_titular, reemplazar: true } : { ...beneficiario_final_titular, reemplazar: false }));
     }
 
     if (checkFuneralFlow) {
@@ -1341,7 +1368,7 @@ export function EmissionStep() {
           })}
         </SectionCard>
 
-        {bfTomador && (
+        {(bfTomador || bfPreguntaTomador || (bfEsJTomador && bfEstadoTomador === 'mismo')) && (
           <SectionCard
             Icon={Users}
             title="Beneficiario final"
@@ -1349,13 +1376,22 @@ export function EmissionStep() {
             statusLabel="Obligatorio"
             statusTone="warning"
           >
-            <BeneficiarioFinalBlock
+            {(bfPreguntaTomador || bfEstadoTomador === 'mismo' || bfCambioTomador) && bfEsJTomador && (
+              <BeneficiarioFinalPregunta
+                prefix="bf"
+                actual={bfActual.tom_ ?? null}
+                value={bfDecTom}
+                onChange={(v) => decidirBf('tom_', soloDigitos(tomador.identificacion), v)}
+                error={errors.bf_decision}
+              />
+            )}
+            {bfTomador && <BeneficiarioFinalBlock
               prefix="bf"
               dePersona="de la empresa tomadora"
               value={beneficiario_final}
-              onChange={setBeneficiarioFinal}
+              onChange={(v) => setBeneficiarioFinal(bfCambioTomador ? { ...v, reemplazar: true } : v)}
               errors={errors}
-            />
+            />}
           </SectionCard>
         )}
 
@@ -1451,7 +1487,7 @@ export function EmissionStep() {
           </SectionCard>
         </div>
 
-        {bfTitular && (
+        {(bfTitular || bfPreguntaTitular || (bfEsJTitular && bfEstadoTitular === 'mismo')) && (
           <SectionCard
             Icon={Users}
             title="Beneficiario final del titular"
@@ -1459,13 +1495,22 @@ export function EmissionStep() {
             statusLabel="Obligatorio"
             statusTone="warning"
           >
-            <BeneficiarioFinalBlock
+            {bfEsJTitular && bfEstadoTitular !== 'nuevo' && (
+              <BeneficiarioFinalPregunta
+                prefix="bft"
+                actual={bfActual.aseg_ ?? null}
+                value={bfDecTit}
+                onChange={(v) => decidirBf('aseg_', soloDigitos(asegurado.identificacion), v)}
+                error={errors.bft_decision}
+              />
+            )}
+            {bfTitular && <BeneficiarioFinalBlock
               prefix="bft"
               dePersona="de la empresa titular"
               value={beneficiario_final_titular}
-              onChange={setBeneficiarioFinalTitular}
+              onChange={(v) => setBeneficiarioFinalTitular(bfCambioTitular ? { ...v, reemplazar: true } : v)}
               errors={errors}
-            />
+            />}
           </SectionCard>
         )}
 
