@@ -125,7 +125,10 @@ export function normalizarBeneficiarioFinal(bf: BeneficiarioFinal): Beneficiario
   return out;
 }
 
-/** BF que Sis2000 ya tiene asociado al J (viene de nest-api: beneficiario_final_actual). */
+/**
+ * BF que Sis2000 ya tiene asociado al J (viene de nest-api: beneficiario_final_actual).
+ * Solo para MOSTRAR: el documento puede venir enmascarado y nunca se usa para comparar ni va en el payload.
+ */
 export interface BeneficiarioFinalActual {
   nombre: string;
   /** Documento con letra (ej. V-12345678); vacío si no se pudo leer. */
@@ -199,6 +202,15 @@ export type BfConsultas = Record<string, BfConsulta | undefined>;
 export const claveBf = (tipo?: string, rif?: string) =>
   `${String(tipo ?? '').trim().toUpperCase()}${soloDigitos(rif)}`;
 
+/**
+ * nest-api enmascara documentos ajenos (ej. «V-12•••678»): un cid enmascarado no sirve para comparar
+ * repetidos, se descarta (la detección de ciclos la hace nest-api).
+ */
+export function cidUsable(v: unknown): string {
+  const t = String(v ?? '').trim();
+  return /[•*xX]/.test(t) ? '' : t;
+}
+
 /** Convierte la respuesta de nest-api; null si no aplica (bandera off, sin datos). */
 export function parseConsultaBf(data: unknown): BfConsulta | null {
   const d = (data ?? null) as Record<string, unknown> | null;
@@ -209,7 +221,7 @@ export function parseConsultaBf(data: unknown): BfConsulta | null {
     tipo: String(d.tipo ?? ''),
     nombre: String(d.nombre ?? '').trim(),
     tiene_bf: typeof d.tiene_bf === 'boolean' ? d.tiene_bf : null,
-    cid: String(d.cid ?? '').trim(),
+    cid: cidUsable(d.cid),
     bf_nombre: String(bf?.nombre ?? '').trim(),
   };
 }
@@ -217,13 +229,42 @@ export function parseConsultaBf(data: unknown): BfConsulta | null {
 /** Cliente que ya existe en Sis2000: basta el documento (no se piden más datos). */
 export const bfYaExiste = (c?: BfConsulta | null): boolean => c?.existe === true;
 
+/** ipersona de Sis2000 esperado según el tipo elegido: V/E = N (natural), J = J. */
+export function bfTipoCoincide(tipoElegido: string | undefined, c?: BfConsulta | null): boolean {
+  if (!c?.existe || !c.tipo) return true;
+  const t = c.tipo.trim().toUpperCase();
+  const e = String(tipoElegido ?? '').trim().toUpperCase();
+  if (e === 'J') return t === 'J';
+  if (e === 'V' || e === 'E') return t === 'N';
+  return true;
+}
+
+/** Mensaje de error cuando el documento existe pero con otro tipo de persona; '' si coincide. */
+export function bfTipoMensaje(tipoElegido: string | undefined, c?: BfConsulta | null): string {
+  if (bfTipoCoincide(tipoElegido, c)) return '';
+  const t = String(c?.tipo ?? '').trim().toUpperCase();
+  if (t === 'N') return 'Ese número está registrado como persona natural. Revisa el tipo de documento (V o E).';
+  if (t === 'J') return 'Ese número está registrado como persona jurídica. Revisa el tipo de documento (J).';
+  return 'Ese número está registrado con otro tipo de persona y no puede ser beneficiario final.';
+}
+
+/** Cliente que existe Y coincide con el tipo elegido (solo entonces se aceptan sus datos de Sis2000). */
+export const bfExisteAplica = (tipoElegido: string | undefined, c?: BfConsulta | null): boolean =>
+  bfYaExiste(c) && bfTipoCoincide(tipoElegido, c);
+
+/** Se consulta si no hay respuesta guardada ni una consulta en curso (los fallos no se cachean). */
+export function bfDebeConsultar(clave: string, cache: BfConsultas, enCurso: ReadonlySet<string>): boolean {
+  return !!clave && !cache[clave] && !enCurso.has(clave);
+}
+
 /** J que ya existe y ya tiene su BF: la cadena termina aquí. */
 export const bfTerminaCadena = (c?: BfConsulta | null): boolean =>
   c?.existe === true && c.tiene_bf === true;
 
 /** Un J necesita su propio BF salvo que ya exista con BF (sin consulta se asume que sí lo necesita). */
 export function bfNecesitaAnidado(bf: BeneficiarioFinal | null | undefined, c?: BfConsulta | null): boolean {
-  return String(bf?.tipo_cedula ?? '').toUpperCase() === 'J' && !bfTerminaCadena(c);
+  return String(bf?.tipo_cedula ?? '').toUpperCase() === 'J'
+    && bfTipoCoincide(bf?.tipo_cedula, c) && !bfTerminaCadena(c);
 }
 
 export interface CadenaBfNivel {
@@ -249,13 +290,15 @@ export function validateCadenaBeneficiarioFinal(
   for (let nivel = 1; actual && nivel <= BF_MAX_NIVELES; nivel++) {
     const c = consultas[claveBf(actual.tipo_cedula, actual.rif)];
     let errores = validateBeneficiarioFinal(actual, vistos, hoyIso);
-    if (bfYaExiste(c)) {
+    const tipoMsg = bfTipoMensaje(actual.tipo_cedula, c);
+    if (bfExisteAplica(actual.tipo_cedula, c)) {
       // Datos personales no se piden: solo tipo y documento.
       errores = {
         ...(errores.tipo_cedula ? { tipo_cedula: errores.tipo_cedula } : {}),
         ...(errores.rif ? { rif: errores.rif } : {}),
       };
     }
+    if (tipoMsg && !errores.rif) errores.rif = tipoMsg;
     const cidDigits = soloDigitos(c?.cid);
     if (!errores.rif && cidDigits && vistos.includes(cidDigits)) {
       errores.rif = 'El beneficiario final no puede ser la misma persona o empresa';
@@ -290,7 +333,7 @@ export function normalizarCadenaBeneficiarioFinal(
 ): BeneficiarioFinal {
   const c = consultas[claveBf(bf.tipo_cedula, bf.rif)];
   let out = normalizarBeneficiarioFinal(bf);
-  if (bfYaExiste(c)) {
+  if (bfExisteAplica(bf.tipo_cedula, c)) {
     out = {
       tipo_cedula: out.tipo_cedula,
       rif: out.rif,
@@ -303,4 +346,58 @@ export function normalizarCadenaBeneficiarioFinal(
     out.beneficiario_final = normalizarCadenaBeneficiarioFinal(bf.beneficiario_final, consultas, nivel + 1);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Decisión «¿sigue siendo el mismo?» persistida (sobrevive al desmontar el paso de emisión)
+// ---------------------------------------------------------------------------
+
+/** Estado por persona ('tom_' | 'aseg_'): vale solo para el documento consultado. */
+export interface BfMeta {
+  /** Solo dígitos del documento al que aplica. */
+  doc: string;
+  /** Sis2000 ya tiene BF para ese J. */
+  tieneBf: boolean;
+  /** Solo para mostrar. */
+  actual: BeneficiarioFinalActual | null;
+  decision: BfDecision;
+}
+
+export type BfMetaMap = Record<string, BfMeta | undefined>;
+
+/** Meta vigente: null si no existe o si el documento cambió (la decisión guardada se invalida). */
+export function bfMetaVigente(map: BfMetaMap, prefix: string, doc: string): BfMeta | null {
+  const m = map[prefix];
+  return m && m.doc === soloDigitos(doc) ? m : null;
+}
+
+/** Registra el resultado de la consulta del cliente; conserva la decisión si es el mismo documento. */
+export function registrarBfMeta(
+  map: BfMetaMap, prefix: string, doc: string, actual: BeneficiarioFinalActual | null,
+): BfMetaMap {
+  const d = soloDigitos(doc);
+  const prev = bfMetaVigente(map, prefix, d);
+  return {
+    ...map,
+    [prefix]: { doc: d, tieneBf: !!actual, actual, decision: actual && prev ? prev.decision : '' },
+  };
+}
+
+/** Guarda la respuesta del usuario; ignorada si el documento ya no es el consultado. */
+export function decidirBfMeta(map: BfMetaMap, prefix: string, doc: string, valor: BfDecision): BfMetaMap {
+  const prev = bfMetaVigente(map, prefix, doc);
+  if (!prev) return map;
+  return { ...map, [prefix]: { ...prev, decision: valor } };
+}
+
+/** El bloque BF del nivel 1 está completo: «Sí, es el mismo» o la cadena ya valida sin errores. */
+export function bfSeccionCompleta(
+  estado: BfEstado,
+  bf: BeneficiarioFinal | null | undefined,
+  docsProhibidos: Array<string | undefined>,
+  consultas: BfConsultas = {},
+): boolean {
+  if (estado === 'mismo') return true;
+  if (estado === 'preguntar') return false;
+  return !!bf && !cadenaBfTieneErrores(validateCadenaBeneficiarioFinal(bf, docsProhibidos, consultas));
 }

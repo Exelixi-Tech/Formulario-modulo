@@ -19,6 +19,15 @@ import {
   parseConsultaBf,
   bfNecesitaAnidado,
   claveBf,
+  bfTipoCoincide,
+  bfTipoMensaje,
+  bfDebeConsultar,
+  cidUsable,
+  registrarBfMeta,
+  decidirBfMeta,
+  bfMetaVigente,
+  bfSeccionCompleta,
+  type BfConsulta,
   type BfConsultas,
 } from './beneficiario-final.ts';
 
@@ -201,4 +210,91 @@ test('normalizar cadena: existente con BF corta; existente V solo documento; ree
 test('retrocompatible: V de un nivel sin consultas es igual que antes', () => {
   assert.deepEqual(normalizarCadenaBeneficiarioFinal(V1), normalizarBeneficiarioFinal(V1));
   assert.equal(sinErrores(V1), true);
+});
+
+// ---- Decisión persistida, tipo no coincide, reintento ----
+
+const cJ2 = (o: Partial<BfConsulta> = {}): BfConsulta =>
+  ({ existe: true, tipo: 'J', nombre: 'ACME CA', tiene_bf: true, cid: 'J-400849020', bf_nombre: 'JUAN', ...o });
+const actualBf = { nombre: 'JUAN PEREZ', documento: 'V-12\u2022\u2022\u2022678' };
+
+test('decisión persistida: tras remontar se conserva «cambió» para el mismo documento', () => {
+  let m = registrarBfMeta({}, 'tom_', '400849020', actualBf);
+  m = decidirBfMeta(m, 'tom_', '400849020', 'cambio');
+  // remontar = releer del store con el mismo documento
+  assert.equal(bfMetaVigente(m, 'tom_', 'J-400849020')?.decision, 'cambio');
+  // un nuevo lookup del mismo documento no borra la decisión
+  m = registrarBfMeta(m, 'tom_', '400849020', actualBf);
+  assert.equal(bfMetaVigente(m, 'tom_', '400849020')?.decision, 'cambio');
+});
+
+test('decisión persistida: si cambia el documento se invalida', () => {
+  let m = registrarBfMeta({}, 'tom_', '400849020', actualBf);
+  m = decidirBfMeta(m, 'tom_', '400849020', 'mismo');
+  assert.equal(bfMetaVigente(m, 'tom_', '111111111'), null);
+  m = registrarBfMeta(m, 'tom_', '111111111', actualBf);
+  assert.equal(bfMetaVigente(m, 'tom_', '111111111')?.decision, '');
+  // decidir sobre un documento que no es el consultado se ignora
+  assert.equal(decidirBfMeta(m, 'tom_', '400849020', 'mismo'), m);
+});
+
+test('decisión persistida: J sin BF no guarda decisión previa', () => {
+  let m = registrarBfMeta({}, 'tom_', '400849020', actualBf);
+  m = decidirBfMeta(m, 'tom_', '400849020', 'mismo');
+  m = registrarBfMeta(m, 'tom_', '400849020', null);
+  assert.equal(bfMetaVigente(m, 'tom_', '400849020')?.tieneBf, false);
+  assert.equal(bfMetaVigente(m, 'tom_', '400849020')?.decision, '');
+});
+
+test('«Sí, es el mismo» no exige BF nuevo y la sección queda completa; «preguntar» no', () => {
+  assert.equal(bfSeccionCompleta(estadoBeneficiarioFinal(true, 'mismo'), null, ['400849020']), true);
+  assert.equal(bfSeccionCompleta(estadoBeneficiarioFinal(true, ''), null, ['400849020']), false);
+  assert.equal(bfSeccionCompleta('cambio', null, ['400849020']), false);
+  const bf = { ...BENEFICIARIO_FINAL_VACIO(), rif: '12345678', nombre: 'ANA', apellido: 'RUIZ' };
+  assert.equal(bfSeccionCompleta('cambio', bf, ['400849020']), true);
+});
+
+test('tipo no coincide: V que en Sis2000 es J no se acepta como existente', () => {
+  const c = cJ2();
+  assert.equal(bfTipoCoincide('V', c), false);
+  assert.match(bfTipoMensaje('V', c), /persona jurídica/);
+  assert.equal(bfTipoCoincide('J', c), true);
+  assert.equal(bfTipoCoincide('J', cJ2({ tipo: 'N' })), false);
+  assert.match(bfTipoMensaje('J', cJ2({ tipo: 'N' })), /persona natural/);
+  assert.equal(bfTipoCoincide('E', cJ2({ tipo: 'N' })), true);
+  assert.equal(bfTipoCoincide('V', cJ2({ existe: false })), true);
+});
+
+test('tipo no coincide: la cadena marca error en el documento y no cierra como existente', () => {
+  const bf = { ...BENEFICIARIO_FINAL_VACIO(), rif: '123456789' };
+  const consultas: BfConsultas = { [claveBf('V', '123456789')]: cJ2({ cid: 'J-123456789' }) };
+  const niveles = validateCadenaBeneficiarioFinal(bf, ['400849020'], consultas, HOY);
+  assert.match(niveles[0].errores.rif ?? '', /persona jurídica/);
+  assert.equal(cadenaBfTieneErrores(niveles), true);
+  // y exige los datos personales (no los oculta)
+  assert.ok(niveles[0].errores.nombre);
+  // J elegido pero es natural: error y no pide anidado
+  const bfJ = { ...BENEFICIARIO_FINAL_VACIO(), tipo_cedula: 'J' as const, rif: '123456789', nombre: 'X' };
+  const n2 = validateCadenaBeneficiarioFinal(bfJ, [], { [claveBf('J', '123456789')]: cJ2({ tipo: 'N', tiene_bf: null }) }, HOY);
+  assert.equal(n2.length, 1);
+  assert.match(n2[0].errores.rif ?? '', /persona natural/);
+});
+
+test('reintento: los fallos no se cachean; con respuesta o en curso no se repite', () => {
+  const k = claveBf('J', '400849020');
+  assert.equal(bfDebeConsultar(k, {}, new Set()), true); // nunca consultado o falló (cache vacío)
+  assert.equal(bfDebeConsultar(k, {}, new Set([k])), false); // en curso
+  assert.equal(bfDebeConsultar(k, { [k]: cJ2() }, new Set()), false); // ya hay respuesta
+  assert.equal(bfDebeConsultar('', {}, new Set()), false);
+});
+
+test('BF de un J existente enmascarado: solo se muestra, nunca entra a comparaciones', () => {
+  assert.equal(cidUsable('V-12\u2022\u2022\u2022678'), '');
+  assert.equal(cidUsable('J-400849020'), 'J-400849020');
+  const p = parseConsultaBf({ existe: true, tipo: 'J', nombre: 'ACME', tiene_bf: true, cid: 'V-12\u2022\u2022\u2022678',
+    beneficiario_final: { nombre: 'JUAN', cid: 'V-12\u2022\u2022\u2022678' } });
+  assert.equal(p?.cid, '');
+  assert.equal(p?.bf_nombre, 'JUAN');
+  const a = leerBeneficiarioFinalActual({ clientAtr: { cbenefenj: 5 }, beneficiario_final_actual: { nombre: actualBf.nombre, cid: actualBf.documento } });
+  assert.equal(etiquetaBeneficiarioFinalActual(a), 'JUAN PEREZ · V-12\u2022\u2022\u2022678');
 });

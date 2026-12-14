@@ -43,8 +43,13 @@ import {
   beneficiarioFinalActivo,
   estadoBeneficiarioFinal,
   leerBeneficiarioFinalActual,
-  type BeneficiarioFinalActual,
   type BfDecision,
+  type BeneficiarioFinalActual,
+  bfMetaVigente,
+  registrarBfMeta,
+  decidirBfMeta,
+  bfDebeConsultar,
+  bfSeccionCompleta,
   normalizarCadenaBeneficiarioFinal,
   validateCadenaBeneficiarioFinal,
   claveBf,
@@ -281,7 +286,7 @@ export function EmissionStep() {
     funeral, setFuneral,
     diligencia, setDiligencia,
     metadataCanal,
-    beneficiario_final, setBeneficiarioFinal,
+    beneficiario_final, setBeneficiarioFinal, bfMeta, setBfMeta,
     beneficiario_final_titular, setBeneficiarioFinalTitular,
   } = useWizardStore();
 
@@ -317,12 +322,14 @@ export function EmissionStep() {
   const soloDigitos = (v: unknown) => String(v ?? '').replace(/\D/g, '');
   // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj) se pregunta «¿Sigue siendo el mismo?»:
   // «Sí» no manda bloque; «No, cambió» pide el bloque vacío y viaja con reemplazar: true.
-  const [bfYaCargado, setBfYaCargado] = useState<Record<string, string>>({});
-  const [bfActual, setBfActual] = useState<Record<string, BeneficiarioFinalActual | null>>({});
-  // La respuesta vale solo para el documento consultado (si cambia el documento, se vuelve a preguntar).
-  const [bfDecision, setBfDecision] = useState<Record<string, { doc: string; valor: BfDecision }>>({});
-  const bfDecisionDe = (prefix: string, doc: string): BfDecision =>
-    bfDecision[prefix]?.doc === doc ? bfDecision[prefix].valor : '';
+  // Todo vive en el store (el paso se desmonta al salir): la respuesta vale solo para el documento
+  // consultado (si cambia el documento, se invalida y se vuelve a preguntar).
+  const bfMetaDe = (prefix: string, doc: string) => bfMetaVigente(bfMeta, prefix, doc);
+  const bfDecisionDe = (prefix: string, doc: string): BfDecision => bfMetaDe(prefix, doc)?.decision ?? '';
+  const bfActual: Record<string, BeneficiarioFinalActual | null> = {
+    tom_: bfMetaDe('tom_', tomador.identificacion)?.actual ?? null,
+    aseg_: bfMetaDe('aseg_', asegurado.identificacion)?.actual ?? null,
+  };
   const bfEsJTomador = bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc);
   const bfEsJTitular =
     bfFlow && isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
@@ -330,9 +337,9 @@ export function EmissionStep() {
   const bfDecTom = bfDecisionDe('tom_', soloDigitos(tomador.identificacion));
   const bfDecTit = bfDecisionDe('aseg_', soloDigitos(asegurado.identificacion));
   const bfEstadoTomador = estadoBeneficiarioFinal(
-    bfYaCargado.tom_ === soloDigitos(tomador.identificacion), bfDecTom);
+    bfMetaDe('tom_', tomador.identificacion)?.tieneBf === true, bfDecTom);
   const bfEstadoTitular = estadoBeneficiarioFinal(
-    bfYaCargado.aseg_ === soloDigitos(asegurado.identificacion), bfDecTit);
+    bfMetaDe('aseg_', asegurado.identificacion)?.tieneBf === true, bfDecTit);
   const bfTomador = bfEsJTomador && (bfEstadoTomador === 'nuevo' || bfEstadoTomador === 'cambio');
   const bfTitular = bfEsJTitular && (bfEstadoTitular === 'nuevo' || bfEstadoTitular === 'cambio');
   const bfPreguntaTomador = bfEsJTomador && bfEstadoTomador === 'preguntar';
@@ -341,22 +348,26 @@ export function EmissionStep() {
   const bfCambioTitular = bfEsJTitular && bfEstadoTitular === 'cambio';
   // Cadena J→J→V: consulta a Sis2000 por documento (si existe no se piden sus datos).
   const [bfConsultas, setBfConsultas] = useState<BfConsultas>({});
-  const bfConsultados = useRef<Set<string>>(new Set());
+  const bfCompletoTomador = bfSeccionCompleta(bfEstadoTomador, beneficiario_final, [tomador.identificacion], bfConsultas);
+  const bfCompletoTitular = bfSeccionCompleta(bfEstadoTitular, beneficiario_final_titular, [asegurado.identificacion], bfConsultas);
+  // Solo consultas en curso: un fallo (red, 403) o null no se cachea y se reintenta al siguiente blur/cambio.
+  const bfEnCurso = useRef<Set<string>>(new Set());
+  const bfConsultasRef = useRef<BfConsultas>(bfConsultas);
+  bfConsultasRef.current = bfConsultas;
   const consultarBf = useCallback((tipo: string, rif: string) => {
     const k = claveBf(tipo, rif);
-    if (bfConsultados.current.has(k)) return;
-    bfConsultados.current.add(k);
-    void consultarBeneficiarioFinal(tipo, rif.replace(/\D/g, '')).then((c) => {
-      if (c) setBfConsultas((st) => ({ ...st, [k]: c }));
-    });
+    if (!bfDebeConsultar(k, bfConsultasRef.current, bfEnCurso.current)) return;
+    bfEnCurso.current.add(k);
+    void consultarBeneficiarioFinal(tipo, rif.replace(/\D/g, ''))
+      .then((c) => {
+        if (c) setBfConsultas((st) => ({ ...st, [k]: c }));
+      })
+      .finally(() => bfEnCurso.current.delete(k));
   }, []);
   const decidirBf = (prefix: string, doc: string, valor: BfDecision) =>
-    setBfDecision((st) => ({ ...st, [prefix]: { doc, valor } }));
-  const registrarBf = (prefix: string, digits: string, row: unknown) => {
-    const actual = leerBeneficiarioFinalActual(row);
-    setBfYaCargado((st) => ({ ...st, [prefix]: actual ? digits : '' }));
-    setBfActual((st) => ({ ...st, [prefix]: actual }));
-  };
+    setBfMeta((m) => decidirBfMeta(m, prefix, doc, valor));
+  const registrarBf = (prefix: string, digits: string, row: unknown) =>
+    setBfMeta((m) => registrarBfMeta(m, prefix, digits, leerBeneficiarioFinalActual(row)));
   useEffect(() => {
     if (!bfTomador && beneficiario_final) setBeneficiarioFinal(null);
   }, [bfTomador, beneficiario_final, setBeneficiarioFinal]);
@@ -1391,8 +1402,8 @@ export function EmissionStep() {
             Icon={Users}
             title="Beneficiario final"
             description="Obligatorio para empresas (RIF J)."
-            statusLabel="Obligatorio"
-            statusTone="warning"
+            statusLabel={bfCompletoTomador ? 'Completo' : 'Obligatorio'}
+            statusTone={bfCompletoTomador ? 'success' : 'warning'}
           >
             {(bfPreguntaTomador || bfEstadoTomador === 'mismo' || bfCambioTomador) && bfEsJTomador && (
               <BeneficiarioFinalPregunta
@@ -1513,8 +1524,8 @@ export function EmissionStep() {
             Icon={Users}
             title="Beneficiario final del titular"
             description="El titular es una empresa (RIF J)."
-            statusLabel="Obligatorio"
-            statusTone="warning"
+            statusLabel={bfCompletoTitular ? 'Completo' : 'Obligatorio'}
+            statusTone={bfCompletoTitular ? 'success' : 'warning'}
           >
             {bfEsJTitular && bfEstadoTitular !== 'nuevo' && (
               <BeneficiarioFinalPregunta

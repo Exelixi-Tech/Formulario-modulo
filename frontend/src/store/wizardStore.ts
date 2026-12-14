@@ -17,7 +17,7 @@ import type {
 } from '../types';
 import { buildDiligenciaState, preClasificarDiligencia, type DiligenciaState } from '../lib/diligencia';
 import { getProductId } from '../lib/product';
-import type { BeneficiarioFinal } from '../lib/beneficiario-final';
+import type { BeneficiarioFinal, BfMetaMap } from '../lib/beneficiario-final';
 
 const defaultDoc = (): DocumentState => ({ status: 'idle', progress: 0 });
 
@@ -107,6 +107,8 @@ interface WizardActions {
   setHasBeneficiary: (v: boolean) => void;
   setBeneficiario: (data: Partial<PersonData>) => void;
   setBeneficiarioFinal: (data: BeneficiarioFinal | null) => void;
+  /** Meta del BF del J (¿ya tiene BF? ¿sigue siendo el mismo?) que sobrevive al desmontar la emisión. */
+  setBfMeta: (fn: (prev: BfMetaMap) => BfMetaMap) => void;
   setBeneficiarioFinalTitular: (data: BeneficiarioFinal | null) => void;
   setHasDriver: (v: boolean) => void;
   setConductor: (data: Partial<PersonData>) => void;
@@ -152,6 +154,7 @@ const initialState: WizardState = {
   beneficiario: defaultPerson(),
   beneficiario_final: null,
   beneficiario_final_titular: null,
+  bfMeta: {},
   hasDriver: false,
   conductor: defaultPerson(),
   vehicle: defaultVehicle(),
@@ -205,6 +208,8 @@ export const useWizardStore = create<WizardState & WizardActions>()((set) => ({
     set((s) => ({ beneficiario: { ...s.beneficiario, ...data } })),
 
   setBeneficiarioFinal: (beneficiario_final) => set({ beneficiario_final }),
+
+  setBfMeta: (fn) => set((s) => ({ bfMeta: fn(s.bfMeta) })),
 
   setBeneficiarioFinalTitular: (beneficiario_final_titular) => set({ beneficiario_final_titular }),
 

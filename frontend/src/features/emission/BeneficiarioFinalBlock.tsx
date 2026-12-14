@@ -7,7 +7,8 @@ import {
   BF_MAX_NIVELES,
   bfNecesitaAnidado,
   bfTerminaCadena,
-  bfYaExiste,
+  bfExisteAplica,
+  bfTipoMensaje,
   claveBf,
   type BeneficiarioFinal,
   type BeneficiarioFinalErrors,
@@ -55,9 +56,14 @@ export function BeneficiarioFinalBlock({
   const doc = String(bf.rif ?? '');
   const tipo = bf.tipo_cedula || 'V';
   const consulta = consultas[claveBf(tipo, doc)];
-  const existe = bfYaExiste(consulta);
+  // Si el documento existe con otro tipo de persona (ej. V-123 que es J) no se acepta ni se oculta nada.
+  const tipoMsg = bfTipoMensaje(tipo, consulta);
+  const existe = bfExisteAplica(tipo, consulta);
   const pideAnidado = bfNecesitaAnidado(bf, consulta) && docCompleto('J', doc) && esJ;
 
+  const consultar = () => {
+    if (onConsultar && docCompleto(tipo, doc)) onConsultar(tipo, doc);
+  };
   useEffect(() => {
     if (onConsultar && docCompleto(tipo, doc)) onConsultar(tipo, doc);
   }, [tipo, doc, onConsultar]);
@@ -81,8 +87,9 @@ export function BeneficiarioFinalBlock({
       <Field
         anchor={`cli-${ek}_rif`}
         label="Documento del beneficiario final *"
-        error={err('rif') ?? err('tipo_cedula')}
+        error={err('rif') ?? (tipoMsg || undefined) ?? err('tipo_cedula')}
       >
+        <div onBlur={consultar}>
         <IdentityInput
           tipoDoc={bf.tipo_cedula || 'V'}
           identificacion={bf.rif}
@@ -97,6 +104,7 @@ export function BeneficiarioFinalBlock({
           }
           onIdentificacionChange={(v) => patch({ rif: v.replace(/\D/g, '').slice(0, 9) })}
         />
+        </div>
       </Field>
       {existe && (
         <p className="sm:col-span-2 text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3.5 py-2.5">
