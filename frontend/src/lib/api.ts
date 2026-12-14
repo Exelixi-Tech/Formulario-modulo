@@ -3,6 +3,7 @@ import type { DocType, OcrResult, DocumentFile } from '../types';
 import { toOcrEngineDocType } from './ocr-engine-doc';
 import { moduleApiBase } from './app-base';
 import { attachNexusTokenAxios, decodeNexusTokenMetadata, getNexusToken } from './nexus-token-client';
+import { parseConsultaBf, type BfConsulta } from './beneficiario-final';
 import { useWizardStore } from '../store/wizardStore';
 import { readMarketplaceActorSnapshot } from './sso-metadata';
 
@@ -604,6 +605,26 @@ export async function searchProprietary(
       };
     }
     throw err;
+  }
+}
+
+/**
+ * Consulta un cliente para la cadena de beneficiario final
+ * (`POST /api/emissions/bf-consulta` → nest-api beneficiario-final/consulta).
+ * Devuelve null si no se pudo consultar o la bandera está en off: la pantalla pide todos los datos.
+ */
+export async function consultarBeneficiarioFinal(
+  tipoCedula: string,
+  rif: string,
+): Promise<BfConsulta | null> {
+  try {
+    const { data } = await api.post<{ success?: boolean; data?: unknown }>('/emissions/bf-consulta', {
+      tipo_cedula: tipoCedula,
+      rif,
+    });
+    return parseConsultaBf(data?.data ?? null);
+  } catch {
+    return null;
   }
 }
 
