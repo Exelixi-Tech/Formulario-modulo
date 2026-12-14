@@ -325,6 +325,8 @@ export interface WizardState {
   beneficiario_final: import('../lib/beneficiario-final').BeneficiarioFinal | null;
   /** Beneficiario final del titular J distinto del tomador (solo RCV; `beneficiario_final_titular`). */
   beneficiario_final_titular: import('../lib/beneficiario-final').BeneficiarioFinal | null;
+  /** Estado del BF del J por persona (tom_/aseg_): ya cargado, actual y decisión «mismo/cambió». */
+  bfMeta: import('../lib/beneficiario-final').BfMetaMap;
   hasDriver: boolean;
   conductor: PersonData;
   vehicle: VehicleData;
