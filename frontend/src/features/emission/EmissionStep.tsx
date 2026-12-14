@@ -352,15 +352,17 @@ export function EmissionStep() {
   const bfCompletoTitular = bfSeccionCompleta(bfEstadoTitular, beneficiario_final_titular, [asegurado.identificacion], bfConsultas);
   // Solo consultas en curso: un fallo (red, 403) o null no se cachea y se reintenta al siguiente blur/cambio.
   const bfEnCurso = useRef<Set<string>>(new Set());
+  const bfFallos = useRef<Record<string, number>>({});
   const bfConsultasRef = useRef<BfConsultas>(bfConsultas);
   bfConsultasRef.current = bfConsultas;
   const consultarBf = useCallback((tipo: string, rif: string) => {
     const k = claveBf(tipo, rif);
-    if (!bfDebeConsultar(k, bfConsultasRef.current, bfEnCurso.current)) return;
+    if (!bfDebeConsultar(k, bfConsultasRef.current, bfEnCurso.current, bfFallos.current)) return;
     bfEnCurso.current.add(k);
     void consultarBeneficiarioFinal(tipo, rif.replace(/\D/g, ''))
       .then((c) => {
         if (c) setBfConsultas((st) => ({ ...st, [k]: c }));
+        else bfFallos.current[k] = Date.now();
       })
       .finally(() => bfEnCurso.current.delete(k));
   }, []);

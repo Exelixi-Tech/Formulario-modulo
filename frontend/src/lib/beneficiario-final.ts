@@ -231,11 +231,12 @@ export const bfYaExiste = (c?: BfConsulta | null): boolean => c?.existe === true
 
 /** ipersona de Sis2000 esperado según el tipo elegido: V/E = N (natural), J = J. */
 export function bfTipoCoincide(tipoElegido: string | undefined, c?: BfConsulta | null): boolean {
-  if (!c?.existe || !c.tipo) return true;
-  const t = c.tipo.trim().toUpperCase();
+  if (!c?.existe) return true;
+  // ipersona vacía cuenta como N (igual que nest-api): válido para V/E, rechazado para J.
+  const t = String(c.tipo ?? '').trim().toUpperCase();
   const e = String(tipoElegido ?? '').trim().toUpperCase();
   if (e === 'J') return t === 'J';
-  if (e === 'V' || e === 'E') return t === 'N';
+  if (e === 'V' || e === 'E') return t === 'N' || t === '';
   return true;
 }
 
@@ -252,9 +253,23 @@ export function bfTipoMensaje(tipoElegido: string | undefined, c?: BfConsulta | 
 export const bfExisteAplica = (tipoElegido: string | undefined, c?: BfConsulta | null): boolean =>
   bfYaExiste(c) && bfTipoCoincide(tipoElegido, c);
 
-/** Se consulta si no hay respuesta guardada ni una consulta en curso (los fallos no se cachean). */
-export function bfDebeConsultar(clave: string, cache: BfConsultas, enCurso: ReadonlySet<string>): boolean {
-  return !!clave && !cache[clave] && !enCurso.has(clave);
+/** Espera tras una consulta fallida o inactiva (nest apagado, red, 403) antes de reintentar la misma clave. */
+export const BF_ESPERA_FALLO_MS = 15000;
+
+/**
+ * Se consulta si no hay respuesta guardada ni una consulta en curso. Los fallos no se cachean,
+ * pero tras uno se espera BF_ESPERA_FALLO_MS para no repetir el POST en cada blur.
+ */
+export function bfDebeConsultar(
+  clave: string,
+  cache: BfConsultas,
+  enCurso: ReadonlySet<string>,
+  fallos: Readonly<Record<string, number>> = {},
+  ahora: number = Date.now(),
+): boolean {
+  if (!clave || cache[clave] || enCurso.has(clave)) return false;
+  const f = fallos[clave];
+  return f === undefined || ahora - f >= BF_ESPERA_FALLO_MS;
 }
 
 /** J que ya existe y ya tiene su BF: la cadena termina aquí. */
