@@ -22,6 +22,7 @@ import {
   bfTipoCoincide,
   bfTipoMensaje,
   bfDebeConsultar,
+  BF_ESPERA_FALLO_MS,
   cidUsable,
   registrarBfMeta,
   decidirBfMeta,
@@ -263,6 +264,10 @@ test('tipo no coincide: V que en Sis2000 es J no se acepta como existente', () =
   assert.match(bfTipoMensaje('J', cJ2({ tipo: 'N' })), /persona natural/);
   assert.equal(bfTipoCoincide('E', cJ2({ tipo: 'N' })), true);
   assert.equal(bfTipoCoincide('V', cJ2({ existe: false })), true);
+  // ipersona vacía = N en nest-api: J se rechaza, V/E se aceptan
+  assert.equal(bfTipoCoincide('J', cJ2({ tipo: '' })), false);
+  assert.equal(bfTipoCoincide('V', cJ2({ tipo: '' })), true);
+  assert.equal(bfTipoCoincide('E', cJ2({ tipo: '' })), true);
 });
 
 test('tipo no coincide: la cadena marca error en el documento y no cierra como existente', () => {
@@ -285,6 +290,9 @@ test('reintento: los fallos no se cachean; con respuesta o en curso no se repite
   assert.equal(bfDebeConsultar(k, {}, new Set()), true); // nunca consultado o falló (cache vacío)
   assert.equal(bfDebeConsultar(k, {}, new Set([k])), false); // en curso
   assert.equal(bfDebeConsultar(k, { [k]: cJ2() }, new Set()), false); // ya hay respuesta
+  // tras un fallo se espera BF_ESPERA_FALLO_MS antes de reintentar
+  assert.equal(bfDebeConsultar(k, {}, new Set(), { [k]: 1000 }, 1000 + BF_ESPERA_FALLO_MS - 1), false);
+  assert.equal(bfDebeConsultar(k, {}, new Set(), { [k]: 1000 }, 1000 + BF_ESPERA_FALLO_MS), true);
   assert.equal(bfDebeConsultar('', {}, new Set()), false);
 });
 
