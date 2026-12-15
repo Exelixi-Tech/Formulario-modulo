@@ -294,7 +294,11 @@ async function consultaBeneficiarioFinalViaNestApi({ tipo_cedula, rif } = {}) {
   };
   const response = await axios.post(url, payload, await axiosOpts({ validateStatus: () => true }));
   const body = response.data ?? {};
-  if (response.status >= 400 || body?.status === false) return null;
+  if (response.status >= 400 || body?.status === false) {
+    // Sin este aviso un 403 (key sin permiso) pasa por «sin datos». Nunca se registra el documento.
+    console.warn(`[bf-consulta] nest-api HTTP ${response.status}: ${body?.message ?? 'sin mensaje'}`);
+    return null;
+  }
   return body?.data ?? null;
 }
 

@@ -194,6 +194,8 @@ export interface BfConsulta {
   /** Documento con letra (cid) para comparar repetidos. */
   cid: string;
   bf_nombre: string;
+  /** Documento del BF ya enmascarado por nest-api; solo para mostrar. */
+  bf_documento?: string;
 }
 
 /** Caché por documento: clave = claveBf(tipo, rif). undefined = sin consultar (o consulta fallida). */
@@ -223,6 +225,7 @@ export function parseConsultaBf(data: unknown): BfConsulta | null {
     tiene_bf: typeof d.tiene_bf === 'boolean' ? d.tiene_bf : null,
     cid: cidUsable(d.cid),
     bf_nombre: String(bf?.nombre ?? '').trim(),
+    ...(bf?.cid ? { bf_documento: String(bf.cid).trim() } : {}),
   };
 }
 
@@ -415,4 +418,29 @@ export function bfSeccionCompleta(
   if (estado === 'mismo') return true;
   if (estado === 'preguntar') return false;
   return !!bf && !cadenaBfTieneErrores(validateCadenaBeneficiarioFinal(bf, docsProhibidos, consultas));
+}
+
+// ---------------------------------------------------------------------------
+// ¿La empresa (J) ya tiene BF? Consulta automática al tener el documento
+// ---------------------------------------------------------------------------
+
+/** Intentos automáticos por documento cuando la consulta falla (espera BF_ESPERA_FALLO_MS entre ellos). */
+export const BF_MAX_INTENTOS = 3;
+
+/** Espera antes de consultar: corta con el RIF completo (9 dígitos), más larga mientras se escribe. */
+export const bfEsperaConsulta = (doc: string): number => (soloDigitos(doc).length >= 9 ? 300 : 1200);
+
+/**
+ * ¿La empresa ya tiene BF en Sis2000? null = no tiene; undefined = no se pudo saber (se reintenta; nunca se
+ * registra como «no tiene»). Misma regla que la emisión: el respaldo ante un 403 lo hace el servidor.
+ */
+export async function buscarBfDeEmpresa(
+  doc: string,
+  consultarBf: (tipo: string, rif: string) => Promise<BfConsulta | null>,
+): Promise<BeneficiarioFinalActual | null | undefined> {
+  const digits = soloDigitos(doc);
+  if (!Number(digits)) return undefined;
+  const c = await consultarBf('J', digits).catch(() => null);
+  if (!c) return undefined;
+  return c.tiene_bf === true ? { nombre: c.bf_nombre, documento: c.bf_documento ?? '' } : null;
 }

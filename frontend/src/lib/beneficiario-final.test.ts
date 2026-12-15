@@ -28,6 +28,8 @@ import {
   decidirBfMeta,
   bfMetaVigente,
   bfSeccionCompleta,
+  buscarBfDeEmpresa,
+  bfEsperaConsulta,
   type BfConsulta,
   type BfConsultas,
 } from './beneficiario-final.ts';
@@ -305,4 +307,24 @@ test('BF de un J existente enmascarado: solo se muestra, nunca entra a comparaci
   assert.equal(p?.bf_nombre, 'JUAN');
   const a = leerBeneficiarioFinalActual({ clientAtr: { cbenefenj: 5 }, beneficiario_final_actual: { nombre: actualBf.nombre, cid: actualBf.documento } });
   assert.equal(etiquetaBeneficiarioFinalActual(a), 'JUAN PEREZ · V-12\u2022\u2022\u2022678');
+});
+
+// --- ¿La empresa ya tiene BF? (consulta automática) ---
+const bfCons = (tiene: boolean | null, existe = true) => async () =>
+  parseConsultaBf({ activo: true, existe, tipo: 'J', tiene_bf: tiene, beneficiario_final: tiene ? { nombre: 'ANA', cid: 'V-12•••678' } : null });
+
+test('empresa con BF: trae nombre y documento enmascarado; sin BF o inexistente es null', async () => {
+  assert.deepEqual(await buscarBfDeEmpresa('301485475', bfCons(true)), { nombre: 'ANA', documento: 'V-12•••678' });
+  assert.equal(await buscarBfDeEmpresa('301485475', bfCons(false)), null);
+  assert.equal(await buscarBfDeEmpresa('301485475', bfCons(null, false)), null);
+});
+
+test('«no sé» nunca es «no tiene»: consulta fallida o sin documento devuelve undefined', async () => {
+  assert.equal(await buscarBfDeEmpresa('301485475', async () => null), undefined);
+  assert.equal(await buscarBfDeEmpresa('301485475', async () => { throw new Error('red'); }), undefined);
+  assert.equal(await buscarBfDeEmpresa('', bfCons(true)), undefined);
+});
+
+test('espera más mientras se escribe y menos con el RIF completo', () => {
+  assert.ok(bfEsperaConsulta('30148') > bfEsperaConsulta('301485475'));
 });
