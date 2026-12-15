@@ -87,7 +87,8 @@ import {
 import type { FuneralPerson } from '../../types';
 import { shouldUseTarjetaPublicApi } from '../../lib/rcv-tarjeta-flow';
 import { syncTitularFromTomador } from '../../lib/funeral-sync';
-import { resolveOcrPersonRoles } from '../../lib/ocr-person-roles';
+import { mismaIdentificacion, resolveOcrPersonRoles } from '../../lib/ocr-person-roles';
+import { compradorDesdeCompraVenta } from '../../lib/compra-venta';
 import { TitularDistintoOcrAlert, TITULAR_SECTION_ANCHOR } from './TitularDistintoOcrAlert';
 
 /** Años cumplidos desde YYYY-MM-DD (calendario, sin UTC). */
@@ -486,17 +487,32 @@ export function EmissionStep() {
   const certOcr = useWizardStore((s) => s.documents.certificado?.ocr);
   const cedulaOcr = useWizardStore((s) => s.documents.cedula?.ocr);
   const licenciaOcr = useWizardStore((s) => s.documents.licencia?.ocr);
+  // Documento de compra-venta (iTop R-095526): el titular es el comprador, no el dueño del certificado.
+  const compraVentaOcr = useWizardStore((s) => s.documents.compra_venta?.ocr);
   // El OCR activa «titular distinto» cuando el carnet está a nombre de otra cédula; se avisa arriba del paso.
-  const ocrRoles = resolveOcrPersonRoles(cedulaOcr, certOcr, licenciaOcr);
+  const ocrRoles = resolveOcrPersonRoles(cedulaOcr, certOcr, licenciaOcr, compraVentaOcr);
   const titularDistintoPorCarnet = isRcvEmision && sameInsured === false && !ocrRoles.sameInsured;
 
   useEffect(() => {
     if (!isRcvEmision || sameInsured !== false || !certOcr) return;
+    const comprador = compradorDesdeCompraVenta(compraVentaOcr);
+    if (comprador) {
+      // El certificado es de quien vende: el tipo de documento del titular sale del comprador.
+      const esComprador = mismaIdentificacion(
+        String(asegurado.identificacion ?? '').replace(/\D/g, ''),
+        comprador.identificacion ?? '',
+        comprador.tipoDoc,
+      );
+      if (esComprador && comprador.tipoDoc && asegurado.tipoDoc !== comprador.tipoDoc) {
+        setAsegurado({ tipoDoc: comprador.tipoDoc });
+      }
+      return;
+    }
     const expected = resolveRcvTitularTipoDocFromCert(certOcr);
     if (asegurado.tipoDoc !== expected) {
       setAsegurado({ tipoDoc: expected });
     }
-  }, [isRcvEmision, sameInsured, certOcr, asegurado.tipoDoc, setAsegurado]);
+  }, [isRcvEmision, sameInsured, certOcr, compraVentaOcr, asegurado.identificacion, asegurado.tipoDoc, setAsegurado]);
 
   // RCV titular distinto y persona natural (V/E): precarga su fecha de nacimiento desde el OCR
   // (cédula del titular → licencia si está a nombre de la misma cédula). La excepción PJ (sin fecha)
@@ -1379,6 +1395,7 @@ export function EmissionStep() {
           <TitularDistintoOcrAlert
             carnetIdentificacion={ocrRoles.asegurado?.identificacion}
             carnetTipoDoc={ocrRoles.asegurado?.tipoDoc}
+            porCompraVenta={ocrRoles.titularFromCompraVenta}
           />
         )}
 

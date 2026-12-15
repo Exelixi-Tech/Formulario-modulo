@@ -33,6 +33,11 @@ export interface OcrFields extends NauticalOcrFields {
   estadoCivil?: string;
   numeroLicencia?: string;
   propietarioIdentificacion?: string;
+  /** Documento de compra-venta (iTop R-095526). */
+  nombreComprador?: string | null;
+  apellidoComprador?: string | null;
+  identificacionComprador?: string | null;
+  tipoDocComprador?: string | null;
 }
 
 export interface ExelixiOcrHandoff {

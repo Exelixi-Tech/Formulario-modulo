@@ -141,6 +141,7 @@ const initialState: WizardState = {
     embarcacion: defaultDoc(),
     renave: defaultDoc(),
     navegabilidad: defaultDoc(),
+    compra_venta: defaultDoc(),
   },
   ocrDone: false,
   tomador: defaultTomador(),

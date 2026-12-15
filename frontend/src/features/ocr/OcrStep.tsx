@@ -479,6 +479,7 @@ const DEMO_FILES = {
   certificado: { name: 'certificado-demo.svg', mimeType: 'image/svg+xml', url: '/samples/certificado-demo.svg' },
   rif: { name: 'rif-demo.svg', mimeType: 'image/svg+xml', url: '/samples/rif-demo.svg' },
   pasaporte: { name: 'pasaporte-demo.svg', mimeType: 'image/svg+xml', url: '/samples/cedula-demo.svg' },
+  compra_venta: { name: 'compra-venta-demo.svg', mimeType: 'image/svg+xml', url: '/samples/certificado-demo.svg' },
 };
 
 type DemoDocType = keyof typeof DEMO_FILES;
@@ -529,6 +530,7 @@ const DEMO_OCR: Record<DemoDocType, Record<string, string>> = {
     razonSocial: 'Maria Fernandez',
   },
   pasaporte: {},
+  compra_venta: {},
 };
 
 function makeDemoFile(type: DemoDocType): DocumentFile {

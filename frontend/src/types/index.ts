@@ -8,7 +8,9 @@ export type DocType =
   | 'pasaporte'
   | 'embarcacion'
   | 'renave'
-  | 'navegabilidad';
+  | 'navegabilidad'
+  /** Documento de compra-venta del vehículo usado (iTop R-095526). */
+  | 'compra_venta';
 
 export type { DiligenciaState, TipoDiligencia } from '../lib/diligencia';
 
@@ -76,6 +78,11 @@ export interface OcrResult extends NauticalOcrFields {
   zonaPostal?: string | null;
   fechaInscripcion?: string | null;
   nComprobante?: string | null;
+  /** Documento de compra-venta (iTop R-095526): comprador = titular asegurado propuesto. */
+  nombreComprador?: string | null;
+  apellidoComprador?: string | null;
+  identificacionComprador?: string | null;
+  tipoDocComprador?: string | null;
 }
 
 export interface DocumentState {

@@ -1,5 +1,6 @@
 import type { OcrFields } from './exelixi-handoff-types';
 import { resolveOwnerTipoDoc } from './carnet-propietario';
+import { compradorDesdeCompraVenta } from './compra-venta';
 
 function normalizeIdentDigits(raw?: string | null): string {
   return String(raw ?? '').replace(/\D/g, '');
@@ -26,11 +27,14 @@ export function rcvIdentityKeepFromOcr(
   documents: {
     cedula?: { ocr?: OcrFields | null };
     certificado?: { ocr?: OcrFields | null };
+    /** Documento de compra-venta (iTop R-095526): el titular es el comprador, no el dueño del certificado. */
+    compra_venta?: { ocr?: OcrFields | null };
   },
 ): { tipoDoc: string; identificacion: string } {
   if (prefix === 'aseg_') {
+    const comprador = compradorDesdeCompraVenta(documents.compra_venta?.ocr);
     return {
-      tipoDoc: resolveRcvTitularTipoDocFromCert(documents.certificado?.ocr),
+      tipoDoc: comprador?.tipoDoc ?? resolveRcvTitularTipoDocFromCert(documents.certificado?.ocr),
       identificacion: latest.identificacion ?? digits,
     };
   }
@@ -54,12 +58,16 @@ export function resolveRcvOcrIdentDigits(
   documents: {
     cedula?: { ocr?: OcrFields | null };
     certificado?: { ocr?: OcrFields | null };
+    /** Documento de compra-venta (iTop R-095526): el titular es el comprador, no el dueño del certificado. */
+    compra_venta?: { ocr?: OcrFields | null };
   },
 ): string {
   if (prefix === 'tom_') {
     return normalizeIdentDigits(documents.cedula?.ocr?.identificacion);
   }
   if (prefix === 'aseg_') {
+    const comprador = compradorDesdeCompraVenta(documents.compra_venta?.ocr);
+    if (comprador?.identificacion) return normalizeIdentDigits(comprador.identificacion);
     const cert = documents.certificado?.ocr;
     return normalizeIdentDigits(
       cert?.propietarioIdentificacion

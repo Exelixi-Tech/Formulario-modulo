@@ -1,6 +1,7 @@
 import type { PersonData } from '../types';
 import type { OcrFields } from './exelixi-handoff-types';
 import { extractTomadorFromCertificado, resolveOwnerTipoDoc } from './carnet-propietario';
+import { compradorDesdeCompraVenta } from './compra-venta';
 
 function normalizeIdentificacionDigits(raw?: string | null): string {
   return String(raw ?? '').replace(/\D/g, '');
@@ -68,27 +69,42 @@ function resolveCarnetId(cert?: OcrFields | null): string {
 
 export interface OcrPersonRolesResult {
   sameInsured: boolean;
+  /** El titular sale del documento de compra-venta (comprador ≠ tomador). */
+  titularFromCompraVenta?: boolean;
   asegurado?: Partial<PersonData>;
   hasDriver: boolean;
   conductor?: Partial<PersonData>;
 }
 
-/** Titular del carnet + conductor habitual según discrepancias OCR (RCV). */
+/**
+ * Titular del carnet + conductor habitual según discrepancias OCR (RCV).
+ * Con documento de compra-venta (iTop R-095526) el titular es el comprador, no el dueño del certificado
+ * (que sigue a nombre de quien vende): si el comprador es la persona de la cédula, tomador = asegurado.
+ */
 export function resolveOcrPersonRoles(
   cedula?: OcrFields | null,
   certificado?: OcrFields | null,
   licencia?: OcrFields | null,
+  compraVenta?: OcrFields | null,
 ): OcrPersonRolesResult {
   const cedulaId = normalizeIdentificacionDigits(cedula?.identificacion);
-  const carnetId = resolveCarnetId(certificado);
+  const comprador = compradorDesdeCompraVenta(compraVenta);
+  const carnetId = comprador ? normalizeIdentificacionDigits(comprador.identificacion) : resolveCarnetId(certificado);
   const licenciaId = normalizeIdentificacionDigits(licencia?.identificacion);
 
   let sameInsured = true;
+  let titularFromCompraVenta = false;
   let asegurado: Partial<PersonData> | undefined;
 
-  const carnetTipoDoc = certificado ? resolveOwnerTipoDoc(certificado) : null;
+  const carnetTipoDoc = comprador ? (comprador.tipoDoc ?? null) : certificado ? resolveOwnerTipoDoc(certificado) : null;
   const hayDiscrepanciaCarnet = !!cedulaId && !!carnetId && !mismaIdentificacion(cedulaId, carnetId, carnetTipoDoc);
-  if (hayDiscrepanciaCarnet && certificado) {
+  if (comprador) {
+    if (hayDiscrepanciaCarnet) {
+      sameInsured = false;
+      titularFromCompraVenta = true;
+      asegurado = comprador;
+    }
+  } else if (hayDiscrepanciaCarnet && certificado) {
     const titularCarnet = extractTomadorFromCertificado(certificado);
     sameInsured = false;
     asegurado = {
@@ -106,7 +122,8 @@ export function resolveOcrPersonRoles(
 
   const fromLicencia = extractPersonFromOcrFields(licencia);
   const cedulaName = normalizePersonName(cedula?.nombre, cedula?.apellido);
-  const titularCarnet = certificado ? extractTomadorFromCertificado(certificado) : null;
+  // Con compra-venta, el «dueño» del vehículo para comparar la licencia es el comprador.
+  const titularCarnet = comprador ?? (certificado ? extractTomadorFromCertificado(certificado) : null);
   const carnetName = titularCarnet
     ? normalizePersonName(titularCarnet.nombre, titularCarnet.apellido)
     : '';
@@ -126,13 +143,14 @@ export function resolveOcrPersonRoles(
   if (fromLicencia && (idDistinta || nombreDistinto)) {
     return {
       sameInsured,
+      titularFromCompraVenta,
       asegurado,
       hasDriver: true,
       conductor: fromLicencia,
     };
   }
 
-  return { sameInsured, asegurado, hasDriver: false };
+  return { sameInsured, titularFromCompraVenta, asegurado, hasDriver: false };
 }
 
 export interface OcrPersonRoleSetters {
@@ -170,8 +188,10 @@ export function applyOcrPersonRoles(
   certificado: OcrFields | undefined,
   licencia: OcrFields | undefined,
   setters: OcrPersonRoleSetters,
+  /** Documento de compra-venta (iTop R-095526): el comprador es el titular. */
+  compraVenta?: OcrFields,
 ): void {
-  const roles = resolveOcrPersonRoles(cedula, certificado, licencia);
+  const roles = resolveOcrPersonRoles(cedula, certificado, licencia, compraVenta);
 
   setters.setSameInsured(roles.sameInsured);
   if (roles.asegurado) {
@@ -186,7 +206,7 @@ export function applyOcrPersonRoles(
 }
 
 export function applyOcrPersonRolesFromDocuments(
-  documents: Partial<Record<'cedula' | 'licencia' | 'certificado', { ocr?: OcrFields }>>,
+  documents: Partial<Record<'cedula' | 'licencia' | 'certificado' | 'compra_venta', { ocr?: OcrFields }>>,
   setters: OcrPersonRoleSetters,
 ): void {
   applyOcrPersonRoles(
@@ -194,5 +214,6 @@ export function applyOcrPersonRolesFromDocuments(
     documents.certificado?.ocr,
     documents.licencia?.ocr,
     setters,
+    documents.compra_venta?.ocr,
   );
 }
