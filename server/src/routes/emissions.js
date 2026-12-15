@@ -8,6 +8,7 @@ const {
   validatePlacaViaNestApi,
   validateSerialViaNestApi,
 } = require('../services/nestApiClient');
+const { consultaBfPorPropietario } = require('../services/bfConsultaRespaldo');
 
 const router = express.Router();
 
@@ -49,7 +50,7 @@ router.post('/propietary', async (req, res) => {
 /**
  * POST /api/emissions/bf-consulta
  * Body: { tipo_cedula: V|E|J, rif: dígitos }. Proxy a nest-api beneficiario-final/consulta.
- * Si nest-api falla, responde data:null (la pantalla pide todos los datos como siempre).
+ * Si nest-api no responde (403, red) se usa el respaldo por propietario; data:null = no se pudo saber.
  */
 router.post('/bf-consulta', async (req, res) => {
   const tipo = String(req.body?.tipo_cedula ?? '').trim().toUpperCase();
@@ -62,7 +63,9 @@ router.post('/bf-consulta', async (req, res) => {
     });
   }
   try {
-    const data = await consultaBeneficiarioFinalViaNestApi({ tipo_cedula: tipo, rif });
+    const doc = { tipo_cedula: tipo, rif };
+    const data = (await consultaBeneficiarioFinalViaNestApi(doc))
+      ?? (await consultaBfPorPropietario(doc, (cid) => searchProprietaryViaNestApi({ cid })));
     return res.status(200).json({ success: true, data });
   } catch (err) {
     console.error('[emissions/bf-consulta]', err.message);
