@@ -11,7 +11,8 @@ export type OcrDocType =
   | 'licencia'
   | 'certificado'
   | 'rif'
-  | 'pasaporte';
+  | 'pasaporte'
+  | 'compra_venta';
 
 export interface OcrFields {
   nombre?: string;
@@ -47,6 +48,11 @@ export interface OcrFields {
   propietarioIdentificacion?: string;
   identificacionPropietario?: string;
   tipoDocPropietario?: string;
+  /** Documento de compra-venta (iTop R-095526). */
+  nombreComprador?: string | null;
+  apellidoComprador?: string | null;
+  identificacionComprador?: string | null;
+  tipoDocComprador?: string | null;
 }
 
 export interface ExelixiOcrHandoff {
