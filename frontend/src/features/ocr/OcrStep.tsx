@@ -478,6 +478,7 @@ const DEMO_FILES: Record<DocType, { name: string; mimeType: string; url: string 
   certificado: { name: 'certificado-demo.svg', mimeType: 'image/svg+xml', url: '/samples/certificado-demo.svg' },
   rif: { name: 'rif-demo.svg', mimeType: 'image/svg+xml', url: '/samples/rif-demo.svg' },
   pasaporte: { name: 'pasaporte-demo.svg', mimeType: 'image/svg+xml', url: '/samples/cedula-demo.svg' },
+  compra_venta: { name: 'compra-venta-demo.svg', mimeType: 'image/svg+xml', url: '/samples/certificado-demo.svg' },
 };
 
 const DEMO_OCR: Record<DocType, Record<string, string>> = {
@@ -526,6 +527,7 @@ const DEMO_OCR: Record<DocType, Record<string, string>> = {
     razonSocial: 'Maria Fernandez',
   },
   pasaporte: {},
+  compra_venta: {},
 };
 
 function makeDemoFile(type: DocType): DocumentFile {

@@ -9,6 +9,7 @@ import { resolveOcrModelo, resolveOcrTipoPlaca, sanitizeOcrField } from './vehic
 import { normalizeMotorSerial, normalizeVehicleSerial } from './vehicle-serial';
 import { extractTomadorFromCertificado } from './carnet-propietario';
 import { applyOcrPersonRoles } from './ocr-person-roles';
+import { compradorDesdeCompraVenta } from './compra-venta';
 import { nombreDesdeOcr } from './nombre-no-es-dato';
 import { applyFuneralOcrCedulas } from './funeral-ocr-apply';
 import { toDiligenciaDocTypes, type DiligenciaDocType } from './diligencia';
@@ -252,6 +253,7 @@ export function applyExelixiOcrHandoff(
     'certificado',
     'rif',
     'pasaporte',
+    'compra_venta',
   ];
   for (const type of docTypes) {
     const fields = handoff.ocrData[type];
@@ -298,7 +300,11 @@ export function applyExelixiOcrHandoff(
   const cert = handoff.ocrData.certificado;
   if (cert) {
     if (!cedula?.identificacion && !cedula?.nombre) {
-      const tomadorFromCert = extractTomadorFromCertificado(cert);
+      // Con compra-venta (iTop R-095526) el certificado es de quien vende: el tomador propuesto es el comprador.
+      const comprador = compradorDesdeCompraVenta(handoff.ocrData.compra_venta);
+      const tomadorFromCert = comprador
+        ? { nombre: comprador.nombre ?? '', apellido: comprador.apellido ?? '', identificacion: comprador.identificacion ?? '', tipoDoc: comprador.tipoDoc ?? 'V' }
+        : extractTomadorFromCertificado(cert);
       if (tomadorFromCert) setters.setTomador(tomadorFromCert);
     }
     const rcvHandoff = !isExelixiCatalogFlow();
@@ -341,6 +347,7 @@ export function applyExelixiOcrHandoff(
         setHasDriver: setters.setHasDriver,
         setConductor: setters.setConductor,
       },
+      handoff.ocrData.compra_venta,
     );
   }
 
