@@ -9,7 +9,8 @@ interface Props {
 
 /**
  * Aviso ámbar (revisar) cuando no se pudo saber si la empresa ya tiene beneficiario final. No bloquea:
- * el bloque sigue editable y nest-api protege la emisión si el beneficiario final no coincide.
+ * el bloque sigue editable y nest-api puede detener la emisión si el beneficiario final no coincide. Sin consulta no hay tarjeta
+ * «¿Sigue siendo el mismo?»: la salida es «Reintentar» (no se manda reemplazar:true a ciegas).
  */
 export function BeneficiarioFinalAvisoConsulta({ prefix, consultando, onReintentar }: Props) {
   return (
@@ -22,7 +23,8 @@ export function BeneficiarioFinalAvisoConsulta({ prefix, consultando, onReintent
         <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" strokeWidth={2.2} aria-hidden="true" />
         <span>
           <strong>No pudimos consultar en Sis2000 si esta empresa ya tiene beneficiario final.</strong>{' '}
-          Puedes seguir llenando el bloque; si la empresa ya tiene uno distinto, la emisión se detendrá.
+          Pulsa «Reintentar» para ver si ya tiene uno y poder confirmar si sigue siendo el mismo o cambió. Si no se logra consultar
+          y la empresa ya tiene uno distinto, la emisión puede detenerse.
         </span>
       </p>
       <button
