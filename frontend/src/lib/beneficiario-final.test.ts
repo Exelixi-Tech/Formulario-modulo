@@ -30,7 +30,9 @@ import {
   bfSeccionCompleta,
   buscarBfDeEmpresa,
   bfEsperaConsulta,
+  resultadoConsultaBf,
   type BfConsulta,
+  type BfConsultaResultado,
   type BfConsultas,
 } from './beneficiario-final.ts';
 
@@ -310,8 +312,8 @@ test('BF de un J existente enmascarado: solo se muestra, nunca entra a comparaci
 });
 
 // --- ¿La empresa ya tiene BF? (consulta automática) ---
-const bfCons = (tiene: boolean | null, existe = true) => async () =>
-  parseConsultaBf({ activo: true, existe, tipo: 'J', tiene_bf: tiene, beneficiario_final: tiene ? { nombre: 'ANA', cid: 'V-12•••678' } : null });
+const bfCons = (tiene: boolean | null, existe = true) => async (): Promise<BfConsultaResultado> =>
+  resultadoConsultaBf({ activo: true, existe, tipo: 'J', tiene_bf: tiene, beneficiario_final: tiene ? { nombre: 'ANA', cid: 'V-12•••678' } : null });
 
 test('empresa con BF: trae nombre y documento enmascarado; sin BF o inexistente es null', async () => {
   assert.deepEqual(await buscarBfDeEmpresa('301485475', bfCons(true)), { nombre: 'ANA', documento: 'V-12•••678' });
@@ -320,9 +322,31 @@ test('empresa con BF: trae nombre y documento enmascarado; sin BF o inexistente 
 });
 
 test('«no sé» nunca es «no tiene»: consulta fallida o sin documento devuelve undefined', async () => {
-  assert.equal(await buscarBfDeEmpresa('301485475', async () => null), undefined);
+  assert.equal(await buscarBfDeEmpresa('301485475', async () => ({ estado: 'error' })), undefined);
   assert.equal(await buscarBfDeEmpresa('301485475', async () => { throw new Error('red'); }), undefined);
   assert.equal(await buscarBfDeEmpresa('', bfCons(true)), undefined);
+});
+
+test('resultadoConsultaBf distingue error, consulta apagada y respuesta', () => {
+  assert.deepEqual(resultadoConsultaBf(null), { estado: 'error' });
+  assert.deepEqual(resultadoConsultaBf(undefined), { estado: 'error' });
+  assert.deepEqual(resultadoConsultaBf({ activo: false }), { estado: 'inactivo' });
+  const ok = resultadoConsultaBf({ activo: true, existe: true, tipo: 'J', tiene_bf: false });
+  assert.equal(ok.estado, 'ok');
+});
+
+test('consulta apagada en nest-api no es fallo: se trata como «no tiene» (pide el bloque como siempre)', async () => {
+  assert.equal(await buscarBfDeEmpresa('301485475', async () => ({ estado: 'inactivo' })), null);
+});
+
+test('consulta fallida: estado sin_consulta, ni «nuevo» ni completo; con meta o sin fallo no cambia nada', () => {
+  assert.equal(estadoBeneficiarioFinal(false, '', true), 'sin_consulta');
+  assert.equal(estadoBeneficiarioFinal(false, '', false), 'nuevo');
+  assert.equal(estadoBeneficiarioFinal(true, '', true), 'preguntar');
+  assert.equal(estadoBeneficiarioFinal(true, 'mismo', true), 'mismo');
+  const bf = { ...BENEFICIARIO_FINAL_VACIO(), rif: '12345678', nombre: 'ANA', apellido: 'RUIZ', fnacimiento: '1980-01-01' };
+  assert.equal(bfSeccionCompleta('sin_consulta', null, ['400849020']), false);
+  assert.equal(bfSeccionCompleta('sin_consulta', bf, ['400849020']), false);
 });
 
 test('espera más mientras se escribe y menos con el RIF completo', () => {

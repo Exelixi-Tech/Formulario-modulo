@@ -160,17 +160,21 @@ export function etiquetaBeneficiarioFinalActual(a: BeneficiarioFinalActual | nul
   return [a.nombre, a.documento].filter(Boolean).join(' · ');
 }
 
-export type BfEstado = 'nuevo' | 'preguntar' | 'mismo' | 'cambio';
+export type BfEstado = 'nuevo' | 'sin_consulta' | 'preguntar' | 'mismo' | 'cambio';
 
 /**
  * Qué muestra el formulario para un J:
  *  - nuevo: sin BF en Sis2000 -> se pide el bloque (como siempre).
+ *  - sin_consulta: no se pudo consultar a Sis2000 (tras reintentos): el bloque se puede llenar, pero no es
+ *    «nuevo» ni «completo» hasta reintentar; nest-api protege con BENEFICIARIO_FINAL_DISTINTO.
  *  - preguntar: tiene BF y no ha respondido -> tarjeta «¿Sigue siendo el mismo?».
  *  - mismo: no se manda bloque BF.
  *  - cambio: se pide el bloque vacío y viaja con reemplazar: true.
  */
-export function estadoBeneficiarioFinal(tieneBf: boolean, decision: BfDecision): BfEstado {
-  if (!tieneBf) return 'nuevo';
+export function estadoBeneficiarioFinal(
+  tieneBf: boolean, decision: BfDecision, consultaFallida = false,
+): BfEstado {
+  if (!tieneBf) return consultaFallida ? 'sin_consulta' : 'nuevo';
   if (decision === 'mismo') return 'mismo';
   if (decision === 'cambio') return 'cambio';
   return 'preguntar';
@@ -416,7 +420,7 @@ export function bfSeccionCompleta(
   consultas: BfConsultas = {},
 ): boolean {
   if (estado === 'mismo') return true;
-  if (estado === 'preguntar') return false;
+  if (estado === 'preguntar' || estado === 'sin_consulta') return false;
   return !!bf && !cadenaBfTieneErrores(validateCadenaBeneficiarioFinal(bf, docsProhibidos, consultas));
 }
 
@@ -431,16 +435,39 @@ export const BF_MAX_INTENTOS = 3;
 export const bfEsperaConsulta = (doc: string): number => (soloDigitos(doc).length >= 9 ? 300 : 1200);
 
 /**
- * ¿La empresa ya tiene BF en Sis2000? null = no tiene; undefined = no se pudo saber (se reintenta; nunca se
- * registra como «no tiene»). Misma regla que la emisión: el respaldo ante un 403 lo hace el servidor.
+ * Resultado de consultar un cliente en Sis2000, sin perder el motivo cuando no hay datos:
+ *  - ok: respondió (la consulta puede traer `existe: false`).
+ *  - inactivo: la consulta está apagada en nest-api (no es un fallo: se pide el bloque como siempre).
+ *  - error: red, 4xx/5xx, timeout o respuesta vacía (no se sabe nada de la empresa).
+ */
+export type BfConsultaResultado =
+  | { estado: 'ok'; consulta: BfConsulta }
+  | { estado: 'inactivo' }
+  | { estado: 'error' };
+
+/** Interpreta el cuerpo `data` de la respuesta de bf-consulta (null = el servidor no pudo saber). */
+export function resultadoConsultaBf(data: unknown): BfConsultaResultado {
+  const d = (data ?? null) as Record<string, unknown> | null;
+  if (!d) return { estado: 'error' };
+  if (d.activo === false) return { estado: 'inactivo' };
+  const consulta = parseConsultaBf(d);
+  return consulta ? { estado: 'ok', consulta } : { estado: 'error' };
+}
+
+/**
+ * ¿La empresa ya tiene BF en Sis2000? null = no tiene (o la consulta está apagada); undefined = no se pudo
+ * saber (se reintenta; nunca se registra como «no tiene»). Misma regla que la emisión: el respaldo ante un
+ * 403 lo hace el servidor.
  */
 export async function buscarBfDeEmpresa(
   doc: string,
-  consultarBf: (tipo: string, rif: string) => Promise<BfConsulta | null>,
+  consultarBf: (tipo: string, rif: string) => Promise<BfConsultaResultado>,
 ): Promise<BeneficiarioFinalActual | null | undefined> {
   const digits = soloDigitos(doc);
   if (!Number(digits)) return undefined;
-  const c = await consultarBf('J', digits).catch(() => null);
-  if (!c) return undefined;
+  const r = await consultarBf('J', digits).catch((): BfConsultaResultado => ({ estado: 'error' }));
+  if (r.estado === 'error') return undefined;
+  if (r.estado === 'inactivo') return null;
+  const c = r.consulta;
   return c.tiene_bf === true ? { nombre: c.bf_nombre, documento: c.bf_documento ?? '' } : null;
 }
