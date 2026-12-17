@@ -35,6 +35,7 @@ import { toast } from '../../store/toastStore';
 import { User, Heart, ShieldAlert, FileText, Users } from 'lucide-react';
 import { BeneficiarioFinalBlock } from './BeneficiarioFinalBlock';
 import { BeneficiarioFinalPregunta } from './BeneficiarioFinalPregunta';
+import { BeneficiarioFinalAvisoConsulta } from './BeneficiarioFinalAvisoConsulta';
 import { useBfDeEmpresa } from './useBfDeEmpresa';
 import {
   exigeBeneficiarioFinal,
@@ -330,14 +331,20 @@ export function EmissionStep() {
   const bfEsJTitular =
     bfFlow && isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
     && soloDigitos(asegurado.identificacion) !== soloDigitos(tomador.identificacion);
+  // Automático con solo tener el documento J (OCR, precargado, V→J): no depende de salir del campo.
+  // Si falla tras los reintentos NO se asume empresa nueva: estado 'sin_consulta' + aviso con «Reintentar».
+  const bfConsTomador = useBfDeEmpresa('tom_', bfEsJTomador, tomador.identificacion);
+  const bfConsTitular = useBfDeEmpresa('aseg_', bfEsJTitular, asegurado.identificacion);
   const bfDecTom = bfDecisionDe('tom_', soloDigitos(tomador.identificacion));
   const bfDecTit = bfDecisionDe('aseg_', soloDigitos(asegurado.identificacion));
   const bfEstadoTomador = estadoBeneficiarioFinal(
-    bfMetaDe('tom_', tomador.identificacion)?.tieneBf === true, bfDecTom);
+    bfMetaDe('tom_', tomador.identificacion)?.tieneBf === true, bfDecTom,
+    bfConsTomador.error && !bfMetaDe('tom_', tomador.identificacion));
   const bfEstadoTitular = estadoBeneficiarioFinal(
-    bfMetaDe('aseg_', asegurado.identificacion)?.tieneBf === true, bfDecTit);
-  const bfTomador = bfEsJTomador && (bfEstadoTomador === 'nuevo' || bfEstadoTomador === 'cambio');
-  const bfTitular = bfEsJTitular && (bfEstadoTitular === 'nuevo' || bfEstadoTitular === 'cambio');
+    bfMetaDe('aseg_', asegurado.identificacion)?.tieneBf === true, bfDecTit,
+    bfConsTitular.error && !bfMetaDe('aseg_', asegurado.identificacion));
+  const bfTomador = bfEsJTomador && (bfEstadoTomador === 'nuevo' || bfEstadoTomador === 'sin_consulta' || bfEstadoTomador === 'cambio');
+  const bfTitular = bfEsJTitular && (bfEstadoTitular === 'nuevo' || bfEstadoTitular === 'sin_consulta' || bfEstadoTitular === 'cambio');
   const bfPreguntaTomador = bfEsJTomador && bfEstadoTomador === 'preguntar';
   const bfPreguntaTitular = bfEsJTitular && bfEstadoTitular === 'preguntar';
   const bfCambioTomador = bfEsJTomador && bfEstadoTomador === 'cambio';
@@ -364,9 +371,6 @@ export function EmissionStep() {
   }, []);
   const decidirBf = (prefix: string, doc: string, valor: BfDecision) =>
     setBfMeta((m) => decidirBfMeta(m, prefix, doc, valor));
-  // Automático con solo tener el documento J (OCR, precargado, V→J): no depende de salir del campo.
-  const bfConsultandoTomador = useBfDeEmpresa('tom_', bfEsJTomador, tomador.identificacion);
-  const bfConsultandoTitular = useBfDeEmpresa('aseg_', bfEsJTitular, asegurado.identificacion);
   useEffect(() => {
     if (!bfTomador && beneficiario_final) setBeneficiarioFinal(null);
   }, [bfTomador, beneficiario_final, setBeneficiarioFinal]);
@@ -1427,13 +1431,16 @@ export function EmissionStep() {
             Icon={Users}
             title="Beneficiario final"
             description="Obligatorio para empresas (RIF J)."
-            statusLabel={bfCompletoTomador ? 'Completo' : 'Obligatorio'}
+            statusLabel={bfCompletoTomador ? 'Completo' : bfEstadoTomador === 'sin_consulta' ? 'Revisar' : 'Obligatorio'}
             statusTone={bfCompletoTomador ? 'success' : 'warning'}
           >
-            {bfConsultandoTomador && (
+            {bfConsTomador.consultando && (
               <p className="mt-2 text-xs text-slate-500" role="status">
                 Consultando si la empresa ya tiene un beneficiario final registrado…
               </p>
+            )}
+            {bfEsJTomador && bfEstadoTomador === 'sin_consulta' && (
+              <BeneficiarioFinalAvisoConsulta prefix="bf" consultando={bfConsTomador.consultando} onReintentar={bfConsTomador.reintentar} />
             )}
             {(bfPreguntaTomador || bfEstadoTomador === 'mismo' || bfCambioTomador) && bfEsJTomador && (
               <BeneficiarioFinalPregunta
@@ -1554,15 +1561,18 @@ export function EmissionStep() {
             Icon={Users}
             title="Beneficiario final del titular"
             description="El titular es una empresa (RIF J)."
-            statusLabel={bfCompletoTitular ? 'Completo' : 'Obligatorio'}
+            statusLabel={bfCompletoTitular ? 'Completo' : bfEstadoTitular === 'sin_consulta' ? 'Revisar' : 'Obligatorio'}
             statusTone={bfCompletoTitular ? 'success' : 'warning'}
           >
-            {bfConsultandoTitular && (
+            {bfConsTitular.consultando && (
               <p className="mt-2 text-xs text-slate-500" role="status">
                 Consultando si la empresa ya tiene un beneficiario final registrado…
               </p>
             )}
-            {bfEsJTitular && bfEstadoTitular !== 'nuevo' && (
+            {bfEsJTitular && bfEstadoTitular === 'sin_consulta' && (
+              <BeneficiarioFinalAvisoConsulta prefix="bft" consultando={bfConsTitular.consultando} onReintentar={bfConsTitular.reintentar} />
+            )}
+            {bfEsJTitular && bfEstadoTitular !== 'nuevo' && bfEstadoTitular !== 'sin_consulta' && (
               <BeneficiarioFinalPregunta
                 prefix="bft"
                 actual={bfActual.aseg_ ?? null}

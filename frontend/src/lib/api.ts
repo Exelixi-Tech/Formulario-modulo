@@ -3,7 +3,7 @@ import type { DocType, OcrResult, DocumentFile } from '../types';
 import { toOcrEngineDocType } from './ocr-engine-doc';
 import { moduleApiBase } from './app-base';
 import { attachNexusTokenAxios, decodeNexusTokenMetadata, getNexusToken } from './nexus-token-client';
-import { parseConsultaBf, type BfConsulta } from './beneficiario-final';
+import { resultadoConsultaBf, type BfConsulta, type BfConsultaResultado } from './beneficiario-final';
 import { useWizardStore } from '../store/wizardStore';
 import { readMarketplaceActorSnapshot } from './sso-metadata';
 
@@ -611,21 +611,33 @@ export async function searchProprietary(
 /**
  * Consulta un cliente para la cadena de beneficiario final
  * (`POST /api/emissions/bf-consulta` → nest-api beneficiario-final/consulta).
- * Devuelve null si no se pudo consultar o la bandera está en off: la pantalla pide todos los datos.
+ * Distingue «respondió» de «consulta apagada» y de «no se pudo consultar» (red, 4xx/5xx, sin datos).
  */
-export async function consultarBeneficiarioFinal(
+export async function consultarBeneficiarioFinalResultado(
   tipoCedula: string,
   rif: string,
-): Promise<BfConsulta | null> {
+): Promise<BfConsultaResultado> {
   try {
     const { data } = await api.post<{ success?: boolean; data?: unknown }>('/emissions/bf-consulta', {
       tipo_cedula: tipoCedula,
       rif,
     });
-    return parseConsultaBf(data?.data ?? null);
+    return resultadoConsultaBf(data?.data ?? null);
   } catch {
-    return null;
+    return { estado: 'error' };
   }
+}
+
+/**
+ * Igual que la anterior pero devuelve null si no se pudo consultar o la bandera está en off: la pantalla pide
+ * todos los datos (cadena anidada). Para la empresa J usar `consultarBeneficiarioFinalResultado`.
+ */
+export async function consultarBeneficiarioFinal(
+  tipoCedula: string,
+  rif: string,
+): Promise<BfConsulta | null> {
+  const r = await consultarBeneficiarioFinalResultado(tipoCedula, rif);
+  return r.estado === 'ok' ? r.consulta : null;
 }
 
 export interface ValidatePlacaResult {
