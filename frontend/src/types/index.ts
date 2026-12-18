@@ -10,7 +10,12 @@ export type DocType =
   | 'renave'
   | 'navegabilidad'
   /** Documento de compra-venta del vehículo usado (iTop R-095526). */
-  | 'compra_venta';
+  | 'compra_venta'
+  | 'acta_constitutiva'
+  | 'cedula_rep_legal'
+  | 'recibo_servicio'
+  | 'referencia_bancaria'
+  | 'declaracion_islr';
 
 export type { DiligenciaState, TipoDiligencia } from '../lib/diligencia';
 
@@ -32,6 +37,7 @@ export interface NauticalOcrFields {
   nombreEmbarcacion?: string | null;
   matricula?: string | null;
   tipoEmbarcacion?: string | null;
+  materialCasco?: string | null;
   uso?: string | null;
   marca?: string | null;
   modelo?: string | null;
@@ -255,7 +261,7 @@ export interface FuneralData {
 }
 
 /** Datos del bien asegurado (producto patrimoniales). */
-export type CampoEmbarcacion = 'nombre' | 'tipo' | 'marca' | 'modelo' | 'ano' | 'serial' | 'matricula'
+export type CampoEmbarcacion = 'nombre' | 'tipo' | 'materialCasco' | 'marca' | 'modelo' | 'ano' | 'serial' | 'matricula'
   | 'puerto' | 'uso' | 'arqueoBruto' | 'arqueoNeto' | 'motores' | 'nacionalidad' | 'adquisicion' | 'navegacion';
 
 export interface PatrimonialesData {

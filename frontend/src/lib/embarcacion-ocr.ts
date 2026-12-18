@@ -2,6 +2,34 @@ import type { CampoEmbarcacion, DocumentFile, NauticalOcrFields, PatrimonialesDa
 import { sanitizeOcrField } from './vehicle-carnet-labels';
 
 export const nauticalDocTypes = ['embarcacion', 'renave', 'navegabilidad'] as const;
+export const EMBARCACION_MAX_ANTIGUEDAD = 20;
+export const DEFAULT_AREA_NAVEGACION = 'Aguas Venezolanas';
+export const MATERIALES_CASCO_RECREO = ['Fibra de Vidrio'] as const;
+export const MATERIALES_CASCO_COMERCIAL = ['Fibra de Vidrio', 'Aluminio', 'Acero', 'Madera'] as const;
+
+export function isUsoRecreo(uso?: string | null): boolean {
+  return String(uso ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .includes('recreo');
+}
+
+export function getAllowedMaterialesCasco(uso?: string | null): readonly string[] {
+  if (isUsoRecreo(uso)) return MATERIALES_CASCO_RECREO;
+  return MATERIALES_CASCO_COMERCIAL;
+}
+
+export function normalizeMaterialCasco(raw?: string | null): string {
+  const value = sanitizeOcrField(raw);
+  if (!value || /^(N\/T|--)$/i.test(value)) return '';
+  const label = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (label.includes('fibra')) return 'Fibra de Vidrio';
+  if (label.includes('aluminio')) return 'Aluminio';
+  if (label.includes('acero')) return 'Acero';
+  if (label.includes('madera')) return 'Madera';
+  return '';
+}
 type Documents = Partial<Record<typeof nauticalDocTypes[number], {
   status?: string;
   ocr?: NauticalOcrFields;
@@ -16,7 +44,7 @@ export function isEmbarcacionesMetadata(meta?: Record<string, unknown> | null): 
 }
 
 const fields = {
-  nombre: 'nombreEmbarcacion', tipo: 'tipoEmbarcacion', uso: 'uso', matricula: 'matricula',
+  nombre: 'nombreEmbarcacion', tipo: 'tipoEmbarcacion', materialCasco: 'materialCasco', uso: 'uso', matricula: 'matricula',
   ano: 'ano', marca: 'marca', modelo: 'modelo', serial: 'serial', motores: 'motores',
   arqueoBruto: 'arqueoBruto', arqueoNeto: 'arqueoNeto', puerto: 'puertoBase',
   nacionalidad: 'nacionalidad', adquisicion: 'fechaAdquisicion', navegacion: 'areaNavegacion',
@@ -34,6 +62,7 @@ export function isValidEmbarcacionAdquisicion(value: string, referenceDate = new
 }
 
 function normalizeField(key: CampoEmbarcacion, raw?: string | null, referenceDate = new Date()): string {
+  if (key === 'materialCasco') return normalizeMaterialCasco(raw);
   const value = sanitizeOcrField(raw);
   if (!value || /^(N\/T|--)$/i.test(value)) return '';
   if (key === 'ano') return /^\d{4}$/.test(value) && +value >= 1900 && +value <= referenceDate.getFullYear() ? value : '';
@@ -67,6 +96,16 @@ export function extractEmbarcacionFromOcrDocs(docs: Documents, referenceDate = n
         break;
       }
     }
+  }
+  if (isUsoRecreo(result.uso) && result.materialCasco && result.materialCasco !== 'Fibra de Vidrio') {
+    result.materialCasco = '';
+  }
+  const hasOcrDoc = nauticalDocTypes.some(slot => {
+    const doc = docs[slot];
+    return Boolean(doc?.ocr && (!doc.status || doc.status === 'done'));
+  });
+  if (hasOcrDoc && !result.navegacion) {
+    result.navegacion = DEFAULT_AREA_NAVEGACION;
   }
   return result;
 }

@@ -8,7 +8,9 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const {
-  isEmbarcacionesMetadata, extractEmbarcacionFromOcrDocs, mergeEmbarcacionFromOcr,
+  DEFAULT_AREA_NAVEGACION, EMBARCACION_MAX_ANTIGUEDAD, MATERIALES_CASCO_COMERCIAL, MATERIALES_CASCO_RECREO,
+  isEmbarcacionesMetadata, isUsoRecreo, getAllowedMaterialesCasco, normalizeMaterialCasco,
+  extractEmbarcacionFromOcrDocs, mergeEmbarcacionFromOcr,
   getNauticalOcrSignature, syncEmbarcacionFromOcr, sanitizePatrimonialesForProduct, todayYmd,
 } =
   await vite.ssrLoadModule('/src/lib/embarcacion-ocr.ts');
@@ -30,7 +32,8 @@ const renave = { ocr: {
 
 const referenceDate = new Date(2026, 11, 11, 12);
 const validEmbarcacion = {
-  nombre: 'MAR AZUL', tipo: 'Motor', ano: '2026', matricula: 'ARSK-CA-0145', uso: 'Transporte de Carga',
+  nombre: 'MAR AZUL', tipo: 'Motor', materialCasco: 'Fibra de Vidrio', ano: '2026',
+  matricula: 'ARSK-CA-0145', uso: 'Transporte de Carga',
 };
 
 test('reconoce la emisión por código o formulario', () => {
@@ -45,7 +48,7 @@ test('reconoce la emisión por código o formulario', () => {
 test('licencia de navegación de LA CONSOLATA', () => {
   assert.deepEqual(extractEmbarcacionFromOcrDocs({ embarcacion: licencia }), {
     nombre: 'LA CONSOLATA', matricula: 'ARSK-PJ-0208', tipo: 'Motor', uso: 'Transporte de Pasajeros',
-    puerto: 'CIUDAD GUAYANA', arqueoBruto: '2.50', arqueoNeto: '0.62',
+    puerto: 'CIUDAD GUAYANA', arqueoBruto: '2.50', arqueoNeto: '0.62', navegacion: DEFAULT_AREA_NAVEGACION,
   });
 });
 
@@ -104,7 +107,9 @@ test('las descripciones conservan texto plano y el límite cuenta caracteres rea
   assert.equal(summary.descripcion, 'Área de navegación: <Caribe & Atlántico>');
   assert.doesNotMatch(summary.lineas.join(''), /&(?:amp|lt|gt);/);
 
-  const nombre = '&'.repeat(250 - 'Nombre de embarcación: '.length - ' - Tipo: Motor'.length);
+  const nombre = '&'.repeat(
+    250 - 'Nombre de embarcación: '.length - ' - Tipo: Motor - Material de casco: Fibra de Vidrio'.length,
+  );
   const boundary = { ...validEmbarcacion, nombre };
   assert.equal(buildEmbarcacionDescripciones(boundary).xdescrip1.length, 250);
   assert.deepEqual(validateEmbarcacion(boundary, referenceDate), {});
@@ -173,7 +178,7 @@ test('la misma firma rellena campos vírgenes y conserva ediciones y borrados ma
 });
 
 test('valida todos los obligatorios con trim y permite opcionales vacíos', () => {
-  const required = ['nombre', 'tipo', 'ano', 'matricula', 'uso'];
+  const required = ['nombre', 'tipo', 'materialCasco', 'ano', 'matricula', 'uso'];
   assert.deepEqual(Object.keys(validateEmbarcacion({}, referenceDate)), required);
   for (const key of required) {
     const errors = validateEmbarcacion({ ...validEmbarcacion, [key]: '   ' }, referenceDate);
@@ -183,15 +188,95 @@ test('valida todos los obligatorios con trim y permite opcionales vacíos', () =
   assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, adquisicion: '', arqueoBruto: ' ', arqueoNeto: '' }, referenceDate), {});
 });
 
-test('año OCR y validación manual usan 1900 y el año de la fecha de referencia', () => {
-  for (const ano of ['1900', '1997', '2026']) {
+test('antigüedad máxima de 20 años en validación y conservación de año OCR para alertar', () => {
+  assert.equal(EMBARCACION_MAX_ANTIGUEDAD, 20);
+  for (const ano of ['2006', '2020', '2026']) {
     assert.equal(extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { ano } } }, referenceDate).ano, ano);
     assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, ano }, referenceDate), {});
+  }
+  for (const ano of ['1900', '1997', '2005']) {
+    assert.equal(extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { ano } } }, referenceDate).ano, ano);
+    assert.match(validateEmbarcacion({ ...validEmbarcacion, ano }, referenceDate).ano, /20 años.*2006/);
   }
   for (const ano of ['1899', '2027', '2100', '2026.5', 'abc', '026']) {
     assert.equal(extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { ano } } }, referenceDate).ano, undefined);
     assert.ok(validateEmbarcacion({ ...validEmbarcacion, ano }, referenceDate).ano);
   }
+});
+
+test('materialCasco restringe Recreo a Fibra de Vidrio, permite 4 en Comercial y normaliza desde OCR', () => {
+  assert.deepEqual(MATERIALES_CASCO_RECREO, ['Fibra de Vidrio']);
+  assert.deepEqual(MATERIALES_CASCO_COMERCIAL, ['Fibra de Vidrio', 'Aluminio', 'Acero', 'Madera']);
+  assert.equal(isUsoRecreo('Recreo y Deportivas'), true);
+  assert.equal(isUsoRecreo('Transporte de Carga'), false);
+  assert.deepEqual(getAllowedMaterialesCasco('Recreo y Deportivas'), ['Fibra de Vidrio']);
+  assert.deepEqual(getAllowedMaterialesCasco('Transporte de Carga'), ['Fibra de Vidrio', 'Aluminio', 'Acero', 'Madera']);
+  assert.deepEqual(getAllowedMaterialesCasco(''), ['Fibra de Vidrio', 'Aluminio', 'Acero', 'Madera']);
+
+  assert.equal(normalizeMaterialCasco('fibra de vidrio'), 'Fibra de Vidrio');
+  assert.equal(normalizeMaterialCasco('FIBRA'), 'Fibra de Vidrio');
+  assert.equal(normalizeMaterialCasco('aluminio'), 'Aluminio');
+  assert.equal(normalizeMaterialCasco('Acero Naval'), 'Acero');
+  assert.equal(normalizeMaterialCasco('MADERA'), 'Madera');
+  assert.equal(normalizeMaterialCasco('N/T'), '');
+  assert.equal(normalizeMaterialCasco('compuesto'), '');
+
+  assert.deepEqual(
+    validateEmbarcacion({ ...validEmbarcacion, uso: 'Recreo y Deportivas', materialCasco: 'Fibra de Vidrio' }, referenceDate),
+    {},
+  );
+  for (const materialCasco of ['Madera', 'Acero', 'Aluminio']) {
+    assert.equal(
+      validateEmbarcacion({ ...validEmbarcacion, uso: 'Recreo y Deportivas', materialCasco }, referenceDate).materialCasco,
+      'Para uso Recreo y Deportivas el material de casco permitido es Fibra de Vidrio.',
+    );
+  }
+  for (const uso of ['Transporte de Carga', 'Transporte de Pasajeros']) {
+    for (const materialCasco of MATERIALES_CASCO_COMERCIAL) {
+      assert.deepEqual(validateEmbarcacion({ ...validEmbarcacion, uso, materialCasco }, referenceDate), {});
+    }
+  }
+  assert.ok(validateEmbarcacion({ ...validEmbarcacion, materialCasco: 'Otro' }, referenceDate).materialCasco);
+
+  assert.equal(
+    extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { uso: 'CARGA', materialCasco: 'acero' } } }, referenceDate).materialCasco,
+    'Acero',
+  );
+  assert.equal(
+    extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { uso: 'RECREO', materialCasco: 'fibra' } } }, referenceDate).materialCasco,
+    'Fibra de Vidrio',
+  );
+  assert.equal(
+    extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { uso: 'RECREO', materialCasco: 'Madera' } } }, referenceDate).materialCasco,
+    '',
+  );
+});
+
+test('navegacion se prellena con Aguas Venezolanas, respeta OCR y xdescrip1 incluye Material de casco', () => {
+  assert.equal(DEFAULT_AREA_NAVEGACION, 'Aguas Venezolanas');
+  assert.equal(
+    extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { nombreEmbarcacion: 'ORINOCO' } } }, referenceDate).navegacion,
+    'Aguas Venezolanas',
+  );
+  assert.equal(
+    extractEmbarcacionFromOcrDocs({
+      embarcacion: { ocr: { nombreEmbarcacion: 'ORINOCO' } },
+      navegabilidad: { ocr: { areaNavegacion: 'Caribe' } },
+    }, referenceDate).navegacion,
+    'Caribe',
+  );
+  assert.equal(
+    mergeEmbarcacionFromOcr({ navegacion: '' }, { embarcacion: licencia }, referenceDate).navegacion,
+    '',
+  );
+
+  const summary = buildEmbarcacionDescripciones({
+    ...validEmbarcacion,
+    materialCasco: 'Aluminio',
+    nacionalidad: 'Venezolana',
+  });
+  assert.match(summary.xdescrip1, /Material de casco: Aluminio/);
+  assert.ok(summary.xdescrip1.length <= 250);
 });
 
 test('adquisición OCR y manual rechazan futuras, formato incorrecto y fechas imposibles', () => {
@@ -242,8 +327,20 @@ test('restaura OCR y hashes desde el handoff local y respeta el expediente vigen
   const { useWizardStore } = await vite.ssrLoadModule('/src/store/wizardStore.ts');
   const initial = useWizardStore.getState();
   t.after(() => useWizardStore.setState(initial, true));
-  const ocrData = { embarcacion: patente.ocr, renave: renave.ocr, navegabilidad: { areaNavegacion: 'Caribe' } };
-  const documentHashes = { embarcacion: 'hash-patente', renave: 'hash-renave', navegabilidad: 'hash-certificado' };
+  const ocrData = {
+    embarcacion: patente.ocr,
+    renave: renave.ocr,
+    navegabilidad: { areaNavegacion: 'Caribe' },
+    acta_constitutiva: { razonSocial: 'NAVIERA DEL SUR C.A.' },
+    cedula_rep_legal: { nombre: 'ANA', apellido: 'PEREZ', identificacion: '12345678', tipoDoc: 'V' },
+  };
+  const documentHashes = {
+    embarcacion: 'hash-patente',
+    renave: 'hash-renave',
+    navegabilidad: 'hash-certificado',
+    acta_constitutiva: 'hash-acta',
+    cedula_rep_legal: 'hash-rep-legal',
+  };
   storage.set('exelixi_ocr_handoff', JSON.stringify({
     productId: 'patrimoniales', metadataCanal: { xform: 'embarcaciones' }, ocrData, documentHashes,
   }));
@@ -251,6 +348,7 @@ test('restaura OCR y hashes desde el handoff local y respeta el expediente vigen
   const local = useWizardStore.getState();
   assert.ok(isEmbarcacionesMetadata(local.metadataCanal));
   for (const [slot, ocr] of Object.entries(ocrData)) {
+    assert.equal(local.documents[slot].status, 'done');
     assert.deepEqual(local.documents[slot].ocr, ocr);
     assert.equal(local.documents[slot].hash, documentHashes[slot]);
   }
