@@ -8,14 +8,19 @@ export type DocType =
   | 'pasaporte'
   | 'embarcacion'
   | 'renave'
-  | 'navegabilidad';
+  | 'navegabilidad'
+  | 'acta_constitutiva'
+  | 'cedula_rep_legal'
+  | 'recibo_servicio'
+  | 'referencia_bancaria'
+  | 'declaracion_islr';
 
 export type { DiligenciaState, TipoDiligencia } from '../lib/diligencia';
 
 /** Producto de seguro que se está suscribiendo en el flujo. */
 export type ProductId = 'rcv' | 'funerario' | 'patrimoniales' | 'bien';
 
-export type CampoEmbarcacion = 'nombre' | 'tipo' | 'marca' | 'modelo' | 'ano' | 'serial' | 'matricula'
+export type CampoEmbarcacion = 'nombre' | 'tipo' | 'materialCasco' | 'marca' | 'modelo' | 'ano' | 'serial' | 'matricula'
   | 'puerto' | 'uso' | 'arqueoBruto' | 'arqueoNeto' | 'motores' | 'nacionalidad' | 'adquisicion' | 'navegacion';
 
 export interface PatrimonialesData {
@@ -46,6 +51,7 @@ export interface NauticalOcrFields {
   nombreEmbarcacion?: string | null;
   matricula?: string | null;
   tipoEmbarcacion?: string | null;
+  materialCasco?: string | null;
   uso?: string | null;
   marca?: string | null;
   modelo?: string | null;
