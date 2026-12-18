@@ -493,10 +493,10 @@ export interface CatalogItem {
 const _valrepCache: Record<string, CatalogItem[]> = {};
 
 async function _fetchValrep(path: string): Promise<CatalogItem[]> {
-  if (_valrepCache[path]) return _valrepCache[path];
+  if (_valrepCache[path]?.length) return _valrepCache[path];
   const { data } = await api.get<{ ok: boolean; items: CatalogItem[] }>(path);
   const items = data?.items ?? [];
-  _valrepCache[path] = items;
+  if (items.length > 0) _valrepCache[path] = items;
   return items;
 }
 

@@ -89,6 +89,7 @@ import { shouldUseTarjetaPublicApi } from '../../lib/rcv-tarjeta-flow';
 import { syncTitularFromTomador } from '../../lib/funeral-sync';
 import { mismaIdentificacion, resolveOcrPersonRoles } from '../../lib/ocr-person-roles';
 import { compradorDesdeCompraVenta } from '../../lib/compra-venta';
+import { matchEstadoCatalog } from '../../lib/matchCatalog';
 import { TitularDistintoOcrAlert, TITULAR_SECTION_ANCHOR } from './TitularDistintoOcrAlert';
 
 /** Años cumplidos desde YYYY-MM-DD (calendario, sin UTC). */
@@ -453,18 +454,12 @@ export function EmissionStep() {
     });
     setTomador({ itipoDiligencia: itipo });
   }, [isRcvEmision, tomador.tipoDoc, setDiligencia, setTomador]);
-  // RCV persona jurídica: el OCR del RIF trae el estado como texto (ej. NUEVA ESPARTA);
+  // RCV y Patrimoniales persona jurídica: el OCR del RIF trae el estado como texto (ej. NUEVA ESPARTA);
   // se resuelve el código del catálogo. Si no coincide, se limpia para que lo elija el usuario.
   useEffect(() => {
-    if (!isRcvEmision || !esPJ || catalogs.loading || !catalogs.estados?.length) return;
+    if ((!isRcvEmision && !isPatrimoniales()) || !esPJ || catalogs.loading || !catalogs.estados?.length) return;
     if (!tomador.estado || (tomador.cestado != null && String(tomador.cestado).trim() !== '')) return;
-    const norm = (v: string) =>
-      v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
-    const objetivo = norm(String(tomador.estado));
-    const alias = objetivo === 'VARGAS' ? 'LA GUAIRA' : objetivo === 'LA GUAIRA' ? 'VARGAS' : '';
-    const found =
-      catalogs.estados.find((s) => norm(String(s.label)) === objetivo || (alias && norm(String(s.label)) === alias)) ??
-      catalogs.estados.find((s) => norm(String(s.label)).includes(objetivo) || objetivo.includes(norm(String(s.label))));
+    const found = matchEstadoCatalog(tomador.estado, catalogs.estados);
     if (found) setTomador({ cestado: Number(found.code), estado: String(found.label) });
     else setTomador({ estado: '' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
