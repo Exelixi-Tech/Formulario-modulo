@@ -123,8 +123,9 @@ export function SearchSelect({
     label: o.label,
   }));
 
-  const visibleOpts: Opt[] = search.trim()
-    ? allOpts.filter((o) => o.label.toLowerCase().includes(search.trim().toLowerCase()))
+  const normSearch = normalizeCatalogLabel(search);
+  const visibleOpts: Opt[] = normSearch
+    ? allOpts.filter((o) => normalizeCatalogLabel(o.label).includes(normSearch))
     : allOpts;
 
   const valueStr = value === undefined || value === null ? '' : String(value);
@@ -137,6 +138,7 @@ export function SearchSelect({
       inputValue={search}
       onInputChange={(val, { action }) => {
         if (action === 'input-change') setSearch(val);
+        else if (action === 'input-blur' || action === 'menu-close') setSearch('');
       }}
       value={selected}
       onChange={(opt: SingleValue<Opt>) => {
@@ -153,6 +155,7 @@ export function SearchSelect({
       styles={styles}
       menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
       menuPosition="fixed"
+      menuPlacement="auto"
     />
   );
 }

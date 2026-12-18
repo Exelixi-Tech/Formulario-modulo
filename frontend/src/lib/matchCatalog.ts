@@ -78,3 +78,57 @@ export function matchCatalog(
 
   return value;
 }
+
+const ESTADO_ALIASES: Record<string, string> = {
+  VARGAS: 'LA GUAIRA',
+  'LA GUAIRA': 'VARGAS',
+  'DTTO CAPITAL': 'DISTRITO CAPITAL',
+  'DTO CAPITAL': 'DISTRITO CAPITAL',
+  'D C': 'DISTRITO CAPITAL',
+  DC: 'DISTRITO CAPITAL',
+  'DISTRITO FEDERAL': 'DISTRITO CAPITAL',
+  'DTTO FEDERAL': 'DISTRITO CAPITAL',
+  'DTO FEDERAL': 'DISTRITO CAPITAL',
+  CARACAS: 'DISTRITO CAPITAL',
+  'NVA ESPARTA': 'NUEVA ESPARTA',
+};
+
+function normalizeEstado(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:ESTADO|EDO)\s+/, '');
+}
+
+export function matchEstadoCatalog<T extends { code: number | string; label: string }>(
+  raw: string | undefined | null,
+  estados: T[],
+): T | null {
+  if (!raw || !estados?.length) return null;
+  const objetivo = normalizeEstado(String(raw));
+  if (!objetivo) return null;
+
+  const alias = ESTADO_ALIASES[objetivo] ?? '';
+
+  const exact = estados.find((s) => {
+    const labelNorm = normalizeEstado(String(s.label ?? ''));
+    return labelNorm === objetivo || (alias !== '' && labelNorm === alias);
+  });
+  if (exact) return exact;
+
+  const targets = alias ? [alias, objetivo] : [objetivo];
+  for (const target of targets) {
+    if (target.length < 4) continue;
+    const partial = estados.find((s) => {
+      const labelNorm = normalizeEstado(String(s.label ?? ''));
+      return labelNorm.length > 0 && (labelNorm.includes(target) || target.includes(labelNorm));
+    });
+    if (partial) return partial;
+  }
+
+  return null;
+}
