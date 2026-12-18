@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react';
 import { Field, Input, Select } from '../../components/ui/FormField';
 import { useWizardStore } from '../../store/wizardStore';
 import type { CampoEmbarcacion } from '../../types';
-import { isValidEmbarcacionAdquisicion, todayYmd } from '../../lib/embarcacion-ocr';
+import {
+  DEFAULT_AREA_NAVEGACION,
+  EMBARCACION_MAX_ANTIGUEDAD,
+  getAllowedMaterialesCasco,
+  isUsoRecreo,
+  isValidEmbarcacionAdquisicion,
+  todayYmd,
+} from '../../lib/embarcacion-ocr';
 import { toast } from '../../store/toastStore';
 
 interface Campo {
@@ -10,7 +17,8 @@ interface Campo {
   label: string;
   required?: boolean;
   type?: 'number' | 'date';
-  options?: string[];
+  options?: readonly string[];
+  hint?: string;
 }
 
 // Cada grupo se imprime en una de las cuatro descripciones del certificado.
@@ -18,12 +26,13 @@ const grupos: Campo[][] = [
   [
     { key: 'nombre', label: 'Nombre de embarcación', required: true },
     { key: 'tipo', label: 'Tipo', required: true, options: ['Velero', 'Motor', 'Vela y Motor', 'Lancha', 'Yate', 'Otro'] },
+    { key: 'materialCasco', label: 'Material de casco', required: true },
     { key: 'nacionalidad', label: 'Nacionalidad de la embarcación' },
   ],
   [
     { key: 'marca', label: 'Fabricante (marca)' },
     { key: 'modelo', label: 'Modelo' },
-    { key: 'ano', label: 'Año', required: true, type: 'number' },
+    { key: 'ano', label: 'Año', required: true, type: 'number', hint: 'Antigüedad máxima: 20 años' },
     { key: 'adquisicion', label: 'Fecha de adquisición', type: 'date' },
   ],
   [
@@ -36,7 +45,7 @@ const grupos: Campo[][] = [
   [
     { key: 'puerto', label: 'Puerto base' },
     { key: 'uso', label: 'Uso', required: true, options: ['Recreo y Deportivas', 'Transporte de Carga', 'Transporte de Pasajeros'] },
-    { key: 'navegacion', label: 'Área de navegación' },
+    { key: 'navegacion', label: 'Área de navegación', hint: 'Límite de navegación cubierto: Aguas Venezolanas' },
   ],
 ];
 
@@ -71,8 +80,23 @@ export function validateEmbarcacion(
       if (campo.required) errors[campo.key] = `El campo ${campo.label} es obligatorio.`;
       continue;
     }
-    if (campo.key === 'ano' && (!/^\d{4}$/.test(value) || Number(value) < 1900 || Number(value) > referenceDate.getFullYear())) {
-      errors.ano = `El año debe tener 4 dígitos y estar entre 1900 y ${referenceDate.getFullYear()}.`;
+    if (campo.key === 'ano') {
+      const maxYear = referenceDate.getFullYear();
+      const minYear = maxYear - EMBARCACION_MAX_ANTIGUEDAD;
+      const year = Number(value);
+      if (!/^\d{4}$/.test(value) || year > maxYear) {
+        errors.ano = `El año debe tener 4 dígitos y estar entre ${minYear} y ${maxYear}.`;
+      } else if (year < minYear) {
+        errors.ano = `La embarcación no puede superar los ${EMBARCACION_MAX_ANTIGUEDAD} años de antigüedad (año mínimo ${minYear}).`;
+      }
+    }
+    if (campo.key === 'materialCasco') {
+      const allowed = getAllowedMaterialesCasco(embarcacion.uso);
+      if (!allowed.includes(value)) {
+        errors.materialCasco = isUsoRecreo(embarcacion.uso)
+          ? 'Para uso Recreo y Deportivas el material de casco permitido es Fibra de Vidrio.'
+          : 'Selecciona un material de casco válido.';
+      }
     }
     if (campo.key === 'adquisicion' && !isValidEmbarcacionAdquisicion(value, referenceDate)) {
       errors.adquisicion = 'La fecha de adquisición debe ser válida y no puede ser mayor a hoy.';
@@ -102,6 +126,18 @@ export function EmbarcacionStep() {
   const today = todayYmd();
 
   useEffect(() => {
+    const current = useWizardStore.getState().patrimoniales.embarcacion;
+    if (current?.navegacion !== undefined) return;
+    const siguiente: Partial<Record<CampoEmbarcacion, string>> = {
+      ...current,
+      navegacion: DEFAULT_AREA_NAVEGACION,
+    };
+    const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
+      buildEmbarcacionDescripciones(siguiente);
+    guardar({ embarcacion: siguiente, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
+  }, [guardar]);
+
+  useEffect(() => {
     const validar = () => {
       const nextErrors = validateEmbarcacion(embarcacion);
       const nextTouched: Partial<Record<CampoEmbarcacion, boolean>> = {};
@@ -124,7 +160,10 @@ export function EmbarcacionStep() {
   }, [embarcacion, guardar]);
 
   function actualizar(key: CampoEmbarcacion, valor: string) {
-    const siguiente = { ...embarcacion, [key]: valor };
+    const siguiente: Partial<Record<CampoEmbarcacion, string>> = { ...embarcacion, [key]: valor };
+    if (key === 'uso' && isUsoRecreo(valor) && siguiente.materialCasco !== 'Fibra de Vidrio') {
+      siguiente.materialCasco = 'Fibra de Vidrio';
+    }
     const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
       buildEmbarcacionDescripciones(siguiente);
     guardar({ embarcacion: siguiente, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
@@ -134,6 +173,9 @@ export function EmbarcacionStep() {
   return (
     <form noValidate onSubmit={event => event.preventDefault()} className="grid grid-cols-1 gap-5 sm:grid-cols-2">
       {grupos.flat().map(campo => {
+        const options = campo.key === 'materialCasco'
+          ? getAllowedMaterialesCasco(embarcacion?.uso)
+          : campo.options;
         const props = {
           'aria-label': campo.label, required: campo.required, value: embarcacion?.[campo.key] ?? '',
           onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -145,16 +187,17 @@ export function EmbarcacionStep() {
         };
         return (
           <Field key={campo.key} label={campo.label + (campo.required ? ' *' : '')}
+            hint={campo.hint}
             error={touched[campo.key] ? errors[campo.key] : undefined}>
-            {campo.options ? (
+            {options ? (
               <Select {...props}>
                 <option value="">Seleccionar</option>
-                {campo.options.map(opcion => <option key={opcion}>{opcion}</option>)}
+                {options.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
               </Select>
             ) : (
               <Input {...props} type={campo.type ?? 'text'} maxLength={250}
                 pattern={campo.required && !campo.type ? '.*\\S.*' : undefined}
-                min={campo.key === 'ano' ? 1900 : campo.type === 'number' ? 0 : undefined}
+                min={campo.key === 'ano' ? currentYear - EMBARCACION_MAX_ANTIGUEDAD : campo.type === 'number' ? 0 : undefined}
                 max={campo.key === 'ano' ? currentYear : campo.key === 'adquisicion' ? today : undefined}
                 step={campo.key === 'ano' ? 1 : campo.type === 'number' ? 'any' : undefined} />
             )}
