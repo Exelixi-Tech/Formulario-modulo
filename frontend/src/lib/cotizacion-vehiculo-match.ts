@@ -131,3 +131,12 @@ export function splitNombreCompleto(nombreCompleto: unknown, tipoDoc: unknown): 
   if (words.length === 3) return { nombre: words[0], apellido: words.slice(1).join(' ') };
   return { nombre: words.slice(0, 2).join(' '), apellido: words.slice(2).join(' ') };
 }
+
+/**
+ * ¿La cotización trae un tomador real? Las del cotizador público de Auto Casco se guardan con el documento de relleno
+ * `0` (el visitante no da su documento al cotizar): ese tomador no se fija y el formulario usa lo leído por OCR.
+ */
+export function esTomadorDeCotizacion(documento: string | number | null | undefined): boolean {
+  const digitos = String(documento ?? '').replace(/\D/g, '');
+  return digitos !== '' && Number(digitos) > 0;
+}
