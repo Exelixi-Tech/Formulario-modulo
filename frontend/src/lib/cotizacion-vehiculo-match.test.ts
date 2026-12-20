@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  esTomadorDeCotizacion,
   compararVehiculo,
   mensajeNoCoincide,
   mismoDocumento,
@@ -54,4 +55,17 @@ test('splitNombreCompleto como el server de Emisión', () => {
   assert.deepEqual(splitNombreCompleto('ANA MARIA PEREZ GOMEZ', 'V'), { nombre: 'ANA MARIA', apellido: 'PEREZ GOMEZ' });
   assert.deepEqual(splitNombreCompleto('ANA PEREZ', 'V'), { nombre: 'ANA', apellido: 'PEREZ' });
   assert.deepEqual(splitNombreCompleto('EMPRESA C.A.', 'J'), { nombre: 'EMPRESA C.A.', apellido: '' });
+});
+
+test('esTomadorDeCotizacion acepta un documento real', () => {
+  assert.equal(esTomadorDeCotizacion('15678901'), true);
+  assert.equal(esTomadorDeCotizacion(15678901), true);
+});
+
+test('esTomadorDeCotizacion rechaza el documento de relleno del cotizador público y los vacíos', () => {
+  assert.equal(esTomadorDeCotizacion('0'), false);
+  assert.equal(esTomadorDeCotizacion('000'), false);
+  assert.equal(esTomadorDeCotizacion(''), false);
+  assert.equal(esTomadorDeCotizacion(null), false);
+  assert.equal(esTomadorDeCotizacion(undefined), false);
 });

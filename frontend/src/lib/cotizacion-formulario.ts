@@ -16,6 +16,7 @@ import { resolveOcrModelo } from './vehicle-carnet-labels';
 import { useWizardStore } from '../store/wizardStore';
 import {
   compararVehiculo,
+  esTomadorDeCotizacion,
   mensajeNoCoincide,
   mismoDocumento,
   splitNombreCompleto,
@@ -66,6 +67,11 @@ export function useCotizacionFija(): boolean {
   return useCotizacionFormulario((s) => s.estado === 'listo');
 }
 
+/** true si además la cotización trae un tomador real: solo entonces su identidad queda fija. */
+export function useTomadorFijoDeCotizacion(): boolean {
+  return useCotizacionFormulario((s) => s.estado === 'listo' && esTomadorDeCotizacion(s.cotizacion?.tomador?.documento));
+}
+
 function codigo(v: { codigo: string | number | null } | null | undefined): string {
   return v?.codigo != null ? String(v.codigo) : '';
 }
@@ -105,6 +111,11 @@ function aplicarAlWizard(c: CotizacionFormulario, comparacion: ResultadoComparac
     ...(!comparacion.coincide && primeraVez ? { placa: '', serial: '', serialMotor: '', color: '' } : {}),
   });
 
+  // Sin tomador real (cotización pública con documento de relleno) se conserva lo leído por OCR.
+  if (!esTomadorDeCotizacion(c.tomador?.documento)) {
+    if (primeraVez) marcarAplicada(c.cproces);
+    return;
+  }
   const tipoDoc = String(c.tomador.tipoDoc ?? 'V').trim().toUpperCase().charAt(0) || 'V';
   const documento = String(c.tomador.documento ?? '').replace(/\D/g, '');
   const ocrCedula = store.documents?.cedula?.ocr?.identificacion ?? store.tomador.identificacion;

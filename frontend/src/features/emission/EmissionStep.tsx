@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWizardStore } from '../../store/wizardStore';
 import { Field, Input, Textarea } from '../../components/ui/FormField';
 import { IdentityInput } from '../../components/ui/IdentityInput';
-import { useCotizacionFija } from '../../lib/cotizacion-formulario';
+import { useTomadorFijoDeCotizacion } from '../../lib/cotizacion-formulario';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { SearchSelect } from '../../components/ui/SearchSelect';
 import { PersonLocationFields } from '../../components/PersonLocationFields';
@@ -273,7 +273,7 @@ export function EmissionStep() {
   const exelixiFlow = isExelixiCatalogFlow();
   const tarjetaFlow = shouldUseTarjetaPublicApi();
   const isRcvEmision = isRcvLaMundialFlow() && !isCotizadorFlow();
-  const cotizacionFija = useCotizacionFija();
+  const tomadorFijo = useTomadorFijoDeCotizacion();
   const producto = getProductId();
   const { config: formConfig } = useProductConfig(EMPRESA_ID, producto, 'formulario');
   // Personas (funerario, vida, AP, salud…): profesión y ocupación del tomador y del titular.
@@ -1036,7 +1036,7 @@ export function EmissionStep() {
     const { isJuridica, isJuridicaRcv } = juridicaDe(person.tipoDoc, prefix);
     const soloPersonaNatural = personasNaturalesFlow && prefix !== 'tom_';
     // Emitir desde cotización: documento y nombre del tomador son los de la cotización.
-    const identidadFija = cotizacionFija && prefix === 'tom_';
+    const identidadFija = tomadorFijo && prefix === 'tom_';
 
     return (
     <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 animate-fade-in">
