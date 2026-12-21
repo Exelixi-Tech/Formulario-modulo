@@ -24,6 +24,7 @@
  * se intenta extraer el empresaId para fines de logging/aislamiento.
  */
 const jwt = require('jsonwebtoken');
+const { signedMetadata } = require('./signedMetadata');
 
 const ENABLED         = process.env.NEXUS_AUTH_ENABLED === 'true';
 const SECRET          = process.env.TENANT_TOKEN_SECRET || '';
@@ -109,6 +110,8 @@ async function nexusAuth(req, res, next) {
         if (decoded && typeof decoded === 'object') {
           req.empresa = { id: decoded.empresaId };
           req.submoduloId = decoded.submoduloId;
+          // decode no valida la firma: la metadata (cotizacionID) solo se acepta si el token es auténtico.
+          req.nexusMetadata = signedMetadata(token, SECRET);
         }
       } catch { /* ignore */ }
     }
@@ -159,6 +162,8 @@ async function nexusAuth(req, res, next) {
     req.empresa = { id: payload.empresaId };
     req.submoduloId = payload.submoduloId;
     req.nexusToken = token;
+    // Metadata firmada del SSO (p. ej. cotizacionID de SysIP); las rutas la leen de aquí, nunca del body.
+    req.nexusMetadata = payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {};
 
     // ── Heartbeat: renueva el token en BD, verifica empresa activa y
     //    obtiene un nuevo access_token (1h) con la misma metadata original.
