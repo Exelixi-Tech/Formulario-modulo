@@ -283,6 +283,26 @@ async function searchProprietaryViaNestApi({ cid, xrif_cliente } = {}) {
 }
 
 /**
+ * Consulta de cliente para la cadena de beneficiario final (nest-api, scope client:read).
+ * Devuelve el bloque data (activo/existe/tipo/nombre/tiene_bf/...) o null si no hay respuesta útil.
+ */
+async function consultaBeneficiarioFinalViaNestApi({ tipo_cedula, rif } = {}) {
+  const url = `${getBaseUrl()}/api/v1/beneficiario-final/consulta`;
+  const payload = {
+    tipo_cedula: String(tipo_cedula || '').toUpperCase(),
+    rif: String(rif || '').replace(/\D/g, ''),
+  };
+  const response = await axios.post(url, payload, await axiosOpts({ validateStatus: () => true }));
+  const body = response.data ?? {};
+  if (response.status >= 400 || body?.status === false) {
+    // Sin este aviso un 403 (key sin permiso) pasa por «sin datos». Nunca se registra el documento.
+    console.warn(`[bf-consulta] nest-api HTTP ${response.status}: ${body?.message ?? 'sin mensaje'}`);
+    return null;
+  }
+  return body?.data ?? null;
+}
+
+/**
  * Valida placa vía nest-api `POST /api/v1/emissions/automobile/vehicle`
  * (`dbo.fn_validar_placa`).
  *
@@ -446,6 +466,7 @@ module.exports = {
   getTimeout,
   validateEmissionAutoViaNestApi,
   searchProprietaryViaNestApi,
+  consultaBeneficiarioFinalViaNestApi,
   validatePlacaViaNestApi,
   validateSerialViaNestApi,
   checkPolizaVigentePersonas,
