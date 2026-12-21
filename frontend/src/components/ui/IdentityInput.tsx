@@ -44,6 +44,8 @@ interface IdentityInputProps {
   allowJuridicoGC?: boolean;
   /** true: solo lectura (p. ej. tomador fijado por una cotización). */
   disabled?: boolean;
+  /** true: sin la opción P (beneficiario final: solo V, E o J). */
+  sinPasaporte?: boolean;
 }
 
 /** Pasaporte: alfanumérico en mayúsculas, hasta 15 caracteres. */
@@ -62,6 +64,7 @@ export function IdentityInput({
   allowJuridico = true,
   allowJuridicoGC = false,
   disabled = false,
+  sinPasaporte = false,
 }: IdentityInputProps) {
   const esPasaporte = tipoDoc === 'P';
   const maxLen = esPasaporte ? Math.max(maxLength, PASAPORTE_MAX) : maxLength;
@@ -70,7 +73,7 @@ export function IdentityInput({
   const options = [
     ...NATIONALITY_OPTIONS,
     ...(allowJuridico && allowJuridicoGC ? JURIDICO_GC_OPTIONS : []),
-  ].filter((o) => allowJuridico || o.value !== 'J');
+  ].filter((o) => (allowJuridico || o.value !== 'J') && !(sinPasaporte && o.value === 'P'));
   const juridicoNoPermitido = !allowJuridico && ['J', 'G', 'C'].includes(tipoDoc);
   useEffect(() => {
     if (juridicoNoPermitido) onTipoDocChange('V');
