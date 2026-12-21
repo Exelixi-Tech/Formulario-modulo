@@ -24,6 +24,7 @@
  * se intenta extraer el empresaId para fines de logging/aislamiento.
  */
 const jwt = require('jsonwebtoken');
+const { signedMetadata } = require('./signedMetadata');
 
 const ENABLED         = process.env.NEXUS_AUTH_ENABLED === 'true';
 const SECRET          = process.env.TENANT_TOKEN_SECRET || '';
@@ -109,7 +110,8 @@ async function nexusAuth(req, res, next) {
         if (decoded && typeof decoded === 'object') {
           req.empresa = { id: decoded.empresaId };
           req.submoduloId = decoded.submoduloId;
-          req.nexusMetadata = decoded.metadata && typeof decoded.metadata === 'object' ? decoded.metadata : {};
+          // decode no valida la firma: la metadata (cotizacionID) solo se acepta si el token es auténtico.
+          req.nexusMetadata = signedMetadata(token, SECRET);
         }
       } catch { /* ignore */ }
     }
