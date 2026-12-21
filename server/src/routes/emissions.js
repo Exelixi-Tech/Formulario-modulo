@@ -4,6 +4,7 @@
 const express = require('express');
 const {
   searchProprietaryViaNestApi,
+  consultaBeneficiarioFinalViaNestApi,
   validatePlacaViaNestApi,
   validateSerialViaNestApi,
 } = require('../services/nestApiClient');
@@ -42,6 +43,30 @@ router.post('/propietary', async (req, res) => {
       code: err.code || 'UPSTREAM_ERROR',
       message: err.message || 'Error consultando propietario.',
     });
+  }
+});
+
+/**
+ * POST /api/emissions/bf-consulta
+ * Body: { tipo_cedula: V|E|J, rif: dígitos }. Proxy a nest-api beneficiario-final/consulta.
+ * Si nest-api falla, responde data:null (la pantalla pide todos los datos como siempre).
+ */
+router.post('/bf-consulta', async (req, res) => {
+  const tipo = String(req.body?.tipo_cedula ?? '').trim().toUpperCase();
+  const rif = String(req.body?.rif ?? '').replace(/\D/g, '');
+  if (!['V', 'E', 'J'].includes(tipo) || rif.length < 1 || rif.length > 11) {
+    return res.status(400).json({
+      success: false,
+      code: 'VALIDATION',
+      message: 'tipo_cedula (V/E/J) y rif (dígitos) son obligatorios.',
+    });
+  }
+  try {
+    const data = await consultaBeneficiarioFinalViaNestApi({ tipo_cedula: tipo, rif });
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    console.error('[emissions/bf-consulta]', err.message);
+    return res.status(200).json({ success: true, data: null });
   }
 });
 

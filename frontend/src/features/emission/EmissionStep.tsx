@@ -22,7 +22,7 @@ import {
   isPersonaJuridica,
   preClasificarDiligencia,
 } from '../../lib/diligencia';
-import { searchProprietary } from '../../lib/api';
+import { consultarBeneficiarioFinal, searchProprietary } from '../../lib/api';
 import {
   buildProprietaryCid,
   mapProprietaryToPerson,
@@ -32,7 +32,26 @@ import {
 } from '../../lib/map-proprietary';
 import { funeralOcrIdentityPatch, funeralRoleFromPrefix } from '../../lib/funeral-ocr-apply';
 import { toast } from '../../store/toastStore';
-import { User, Heart, ShieldAlert, FileText } from 'lucide-react';
+import { User, Heart, ShieldAlert, FileText, Users } from 'lucide-react';
+import { BeneficiarioFinalBlock } from './BeneficiarioFinalBlock';
+import { BeneficiarioFinalPregunta } from './BeneficiarioFinalPregunta';
+import {
+  exigeBeneficiarioFinal,
+  beneficiarioFinalActivo,
+  estadoBeneficiarioFinal,
+  leerBeneficiarioFinalActual,
+  type BfDecision,
+  type BeneficiarioFinalActual,
+  bfMetaVigente,
+  registrarBfMeta,
+  decidirBfMeta,
+  bfDebeConsultar,
+  bfSeccionCompleta,
+  normalizarCadenaBeneficiarioFinal,
+  validateCadenaBeneficiarioFinal,
+  claveBf,
+  type BfConsultas,
+} from '../../lib/beneficiario-final';
 import { formatTelefono, isValidPhonePrefix } from '../../lib/phone';
 import { PERSON_FIELD_LIMITS, clipPersonField } from '../../lib/field-limits';
 import {
@@ -266,6 +285,8 @@ export function EmissionStep() {
     funeral, setFuneral,
     diligencia, setDiligencia,
     metadataCanal,
+    beneficiario_final, setBeneficiarioFinal, bfMeta, setBfMeta,
+    beneficiario_final_titular, setBeneficiarioFinalTitular,
   } = useWizardStore();
 
   const catalogs = useCatalogs();
@@ -292,6 +313,66 @@ export function EmissionStep() {
       patrimoniales: isPatrimoniales(),
       personas: personasProfesionFlow,
     });
+  // Beneficiario final (como SysIP): obligatorio si el tomador es J (G y C no entran), en RCV,
+  // patrimoniales y personas; en RCV también si el titular es J y distinto del tomador.
+  const soloDigitos = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+  const bfFlow = beneficiarioFinalActivo() && (isRcvEmision || isPatrimoniales() || usesPatrimonialesStep() || personasNaturalesFlow);
+  // Si Sis2000 ya trae el BF del J (clientAtr.cbenefenj) se pregunta «¿Sigue siendo el mismo?»:
+  // «Sí» no manda bloque; «No, cambió» pide el bloque vacío y viaja con reemplazar: true.
+  // Todo vive en el store (el paso se desmonta al salir): la respuesta vale solo para el documento
+  // consultado (si cambia el documento, se invalida y se vuelve a preguntar).
+  const bfMetaDe = (prefix: string, doc: string) => bfMetaVigente(bfMeta, prefix, doc);
+  const bfDecisionDe = (prefix: string, doc: string): BfDecision => bfMetaDe(prefix, doc)?.decision ?? '';
+  const bfActual: Record<string, BeneficiarioFinalActual | null> = {
+    tom_: bfMetaDe('tom_', tomador.identificacion)?.actual ?? null,
+    aseg_: bfMetaDe('aseg_', asegurado.identificacion)?.actual ?? null,
+  };
+  const bfEsJTomador = bfFlow && exigeBeneficiarioFinal(tomador.tipoDoc);
+  const bfEsJTitular =
+    bfFlow && isRcvEmision && sameInsured === false && exigeBeneficiarioFinal(asegurado.tipoDoc)
+    && soloDigitos(asegurado.identificacion) !== soloDigitos(tomador.identificacion);
+  const bfDecTom = bfDecisionDe('tom_', soloDigitos(tomador.identificacion));
+  const bfDecTit = bfDecisionDe('aseg_', soloDigitos(asegurado.identificacion));
+  const bfEstadoTomador = estadoBeneficiarioFinal(
+    bfMetaDe('tom_', tomador.identificacion)?.tieneBf === true, bfDecTom);
+  const bfEstadoTitular = estadoBeneficiarioFinal(
+    bfMetaDe('aseg_', asegurado.identificacion)?.tieneBf === true, bfDecTit);
+  const bfTomador = bfEsJTomador && (bfEstadoTomador === 'nuevo' || bfEstadoTomador === 'cambio');
+  const bfTitular = bfEsJTitular && (bfEstadoTitular === 'nuevo' || bfEstadoTitular === 'cambio');
+  const bfPreguntaTomador = bfEsJTomador && bfEstadoTomador === 'preguntar';
+  const bfPreguntaTitular = bfEsJTitular && bfEstadoTitular === 'preguntar';
+  const bfCambioTomador = bfEsJTomador && bfEstadoTomador === 'cambio';
+  const bfCambioTitular = bfEsJTitular && bfEstadoTitular === 'cambio';
+  // Cadena J→J→V: consulta a Sis2000 por documento (si existe no se piden sus datos).
+  const [bfConsultas, setBfConsultas] = useState<BfConsultas>({});
+  const bfCompletoTomador = bfSeccionCompleta(bfEstadoTomador, beneficiario_final, [tomador.identificacion], bfConsultas);
+  const bfCompletoTitular = bfSeccionCompleta(bfEstadoTitular, beneficiario_final_titular, [asegurado.identificacion], bfConsultas);
+  // Solo consultas en curso: un fallo (red, 403) o null no se cachea y se reintenta al siguiente blur/cambio.
+  const bfEnCurso = useRef<Set<string>>(new Set());
+  const bfFallos = useRef<Record<string, number>>({});
+  const bfConsultasRef = useRef<BfConsultas>(bfConsultas);
+  bfConsultasRef.current = bfConsultas;
+  const consultarBf = useCallback((tipo: string, rif: string) => {
+    const k = claveBf(tipo, rif);
+    if (!bfDebeConsultar(k, bfConsultasRef.current, bfEnCurso.current, bfFallos.current)) return;
+    bfEnCurso.current.add(k);
+    void consultarBeneficiarioFinal(tipo, rif.replace(/\D/g, ''))
+      .then((c) => {
+        if (c) setBfConsultas((st) => ({ ...st, [k]: c }));
+        else bfFallos.current[k] = Date.now();
+      })
+      .finally(() => bfEnCurso.current.delete(k));
+  }, []);
+  const decidirBf = (prefix: string, doc: string, valor: BfDecision) =>
+    setBfMeta((m) => decidirBfMeta(m, prefix, doc, valor));
+  const registrarBf = (prefix: string, digits: string, row: unknown) =>
+    setBfMeta((m) => registrarBfMeta(m, prefix, digits, leerBeneficiarioFinalActual(row)));
+  useEffect(() => {
+    if (!bfTomador && beneficiario_final) setBeneficiarioFinal(null);
+  }, [bfTomador, beneficiario_final, setBeneficiarioFinal]);
+  useEffect(() => {
+    if (!bfTitular && beneficiario_final_titular) setBeneficiarioFinalTitular(null);
+  }, [bfTitular, beneficiario_final_titular, setBeneficiarioFinalTitular]);
   /** Personas: tomador jurídico no puede ser el asegurado (titular siempre persona natural). */
   const tomadorPjPersonas = personasProfesionFlow && esPJ;
   useEffect(() => {
@@ -546,6 +627,19 @@ export function EmissionStep() {
     setHasBeneficiary(true);
   }, [checkFuneralFlow, sinBeneficiarios, funeral.beneficiarios, beneficiario, setFuneral, setHasBeneficiary]);
 
+  // Tomador J (personas / patrimoniales): solo consulta si Sis2000 ya tiene su beneficiario final (oculta el bloque BF).
+  const consultarBfYaCargado = useCallback(async (prefix: string, tipoDoc: string, identificacion: string) => {
+    if (prefix !== 'tom_' || !beneficiarioFinalActivo() || !exigeBeneficiarioFinal(tipoDoc)) return;
+    const dg = String(identificacion || '').replace(/[^0-9]/g, '');
+    if (!dg) return;
+    try {
+      const res = await searchProprietary(dg);
+      registrarBf(prefix, dg, res.success ? (res.data ?? res.info) : null);
+    } catch {
+      /* sin consulta: se pide el BF como siempre */
+    }
+  }, []);
+
   const lookupByCedula = useCallback(
     async (
       prefix: string,
@@ -554,8 +648,12 @@ export function EmissionStep() {
       _current: PersonFormPatch,
       setPerson: (patch: PersonFormPatch) => void,
     ) => {
-      // Funerario / personas: no consultar propietary RCV (placa/dueño).
-      if (isFunerario() || usesFuneralStep()) return;
+      // Funerario / personas: no consultar propietary RCV (placa/dueño). Solo para el tomador J se
+      // consulta si Sis2000 ya tiene su beneficiario final (oculta el bloque BF); no rellena datos.
+      if (isFunerario() || usesFuneralStep()) {
+        await consultarBfYaCargado(prefix, tipoDoc, identificacion);
+        return;
+      }
 
       const digits = String(identificacion || '').replace(/\D/g, '');
       if (digits.length < 1) return;
@@ -581,6 +679,7 @@ export function EmissionStep() {
           }
         }
 
+        registrarBf(prefix, digits, row);
         if (!row) {
           lastLookupCid.current[prefix] = cid;
           toast.info(
@@ -639,7 +738,7 @@ export function EmissionStep() {
         setLookupLoading((s) => ({ ...s, [prefix]: false }));
       }
     },
-    [catalogs.sexos, catalogs.estadosCivil, catalogs.estados],
+    [catalogs.sexos, catalogs.estadosCivil, catalogs.estados, consultarBfYaCargado],
   );
 
   const checkFuneralCedula = useCallback(
@@ -968,6 +1067,23 @@ export function EmissionStep() {
       validatePerson(beneficiario, 'benef_', { secondaryIdent: true });
     }
 
+    // Beneficiario final: obligatorio para tomador J y titular J (distinto del tomador).
+    const bfErrs = (
+      bf: typeof beneficiario_final,
+      prefix: 'bf' | 'bft',
+      docs: Array<string | undefined>,
+    ) => {
+      // Toda la cadena (nivel 1 = bf_*, nivel n = bfN_*): repetidos, profundidad y datos.
+      for (const { nivel, errores } of validateCadenaBeneficiarioFinal(bf, docs, bfConsultas)) {
+        const ek = nivel === 1 ? prefix : `${prefix}${nivel}`;
+        for (const [k, msg] of Object.entries(errores)) if (msg) e[`${ek}_${k}`] = msg;
+      }
+    };
+    if (bfPreguntaTomador) e.bf_decision = 'Indica si el beneficiario final sigue siendo el mismo';
+    if (bfPreguntaTitular) e.bft_decision = 'Indica si el beneficiario final sigue siendo el mismo';
+    if (bfTomador) bfErrs(beneficiario_final, 'bf', [tomador.identificacion]);
+    if (bfTitular) bfErrs(beneficiario_final_titular, 'bft', [asegurado.identificacion]);
+
     // Declaración de fe + Términos y Condiciones (mismas de las emisiones La Mundial).
     // Funerario/personas tiene su propia aceptación en el cuestionario.
     if (!checkFuneralFlow) {
@@ -983,6 +1099,17 @@ export function EmissionStep() {
     if (Object.keys(e).length > 0) {
       focusClientError(e);
       return false;
+    }
+    // Deja en el estado la forma exacta del contrato (sin claves vacías).
+    if (bfTomador && beneficiario_final) {
+      setBeneficiarioFinal(normalizarCadenaBeneficiarioFinal(
+        bfCambioTomador ? { ...beneficiario_final, reemplazar: true } : { ...beneficiario_final, reemplazar: false },
+        bfConsultas));
+    }
+    if (bfTitular && beneficiario_final_titular) {
+      setBeneficiarioFinalTitular(normalizarCadenaBeneficiarioFinal(
+        bfCambioTitular ? { ...beneficiario_final_titular, reemplazar: true } : { ...beneficiario_final_titular, reemplazar: false },
+        bfConsultas));
     }
 
     if (checkFuneralFlow) {
@@ -1108,7 +1235,11 @@ export function EmissionStep() {
                 ? (id) => {
                     void runFuneralCedulaAuto(prefix, person.tipoDoc ?? 'V', id, person, setPerson);
                   }
-                : undefined
+                : bfFlow && prefix === 'tom_'
+                  ? (id) => {
+                      void consultarBfYaCargado(prefix, person.tipoDoc ?? 'V', id);
+                    }
+                  : undefined
           }
         />
       </Field>
@@ -1312,6 +1443,36 @@ export function EmissionStep() {
           })}
         </SectionCard>
 
+        {(bfTomador || bfPreguntaTomador || (bfEsJTomador && bfEstadoTomador === 'mismo')) && (
+          <SectionCard
+            Icon={Users}
+            title="Beneficiario final"
+            description="Obligatorio para empresas (RIF J)."
+            statusLabel={bfCompletoTomador ? 'Completo' : 'Obligatorio'}
+            statusTone={bfCompletoTomador ? 'success' : 'warning'}
+          >
+            {(bfPreguntaTomador || bfEstadoTomador === 'mismo' || bfCambioTomador) && bfEsJTomador && (
+              <BeneficiarioFinalPregunta
+                prefix="bf"
+                actual={bfActual.tom_ ?? null}
+                value={bfDecTom}
+                onChange={(v) => decidirBf('tom_', soloDigitos(tomador.identificacion), v)}
+                error={errors.bf_decision}
+              />
+            )}
+            {bfTomador && <BeneficiarioFinalBlock
+              prefix="bf"
+              dePersona="de la empresa tomadora"
+              value={beneficiario_final}
+              onChange={(v) => setBeneficiarioFinal(bfCambioTomador ? { ...v, reemplazar: true } : v)}
+              errors={errors}
+              consultas={bfConsultas}
+              onConsultar={consultarBf}
+              titulo={tomador.nombre}
+            />}
+          </SectionCard>
+        )}
+
         {/* Declaración Legal */}
         <SectionCard
           Icon={ShieldAlert}
@@ -1403,6 +1564,36 @@ export function EmissionStep() {
               })}
           </SectionCard>
         </div>
+
+        {(bfTitular || bfPreguntaTitular || (bfEsJTitular && bfEstadoTitular === 'mismo')) && (
+          <SectionCard
+            Icon={Users}
+            title="Beneficiario final del titular"
+            description="El titular es una empresa (RIF J)."
+            statusLabel={bfCompletoTitular ? 'Completo' : 'Obligatorio'}
+            statusTone={bfCompletoTitular ? 'success' : 'warning'}
+          >
+            {bfEsJTitular && bfEstadoTitular !== 'nuevo' && (
+              <BeneficiarioFinalPregunta
+                prefix="bft"
+                actual={bfActual.aseg_ ?? null}
+                value={bfDecTit}
+                onChange={(v) => decidirBf('aseg_', soloDigitos(asegurado.identificacion), v)}
+                error={errors.bft_decision}
+              />
+            )}
+            {bfTitular && <BeneficiarioFinalBlock
+              prefix="bft"
+              dePersona="de la empresa titular"
+              value={beneficiario_final_titular}
+              onChange={(v) => setBeneficiarioFinalTitular(bfCambioTitular ? { ...v, reemplazar: true } : v)}
+              errors={errors}
+              consultas={bfConsultas}
+              onConsultar={consultarBf}
+              titulo={asegurado.nombre}
+            />}
+          </SectionCard>
+        )}
 
         {checkFuneralFlow && sinBeneficiarios ? null : checkFuneralFlow ? (
           <SectionCard
