@@ -7,16 +7,21 @@
  */
 const express = require('express');
 const { getCotizacionAuto } = require('../services/nestApiClient');
+const { puedeRetomarCotizacion } = require('../lib/rcvEnlacePublico');
 
 const router = express.Router();
 
 const COTIZACION_ID_RE = /^\d{1,20}$/;
 
-/** cotizacionID (o cotizacionId) de la metadata verificada del token; null si no hay o no es válido. */
+/**
+ * cotizacionID (o cotizacionId) de la metadata verificada del token; null si no hay, no es válido o, desde el enlace
+ * público, falta el ticket de Auto Casco para ese número.
+ */
 function readCotizacionId(metadata) {
   if (!metadata || typeof metadata !== 'object') return null;
   const raw = String(metadata.cotizacionID ?? metadata.cotizacionId ?? '').trim();
-  return COTIZACION_ID_RE.test(raw) && Number(raw) > 0 ? raw : null;
+  if (!COTIZACION_ID_RE.test(raw) || !(Number(raw) > 0)) return null;
+  return puedeRetomarCotizacion(metadata, raw) ? raw : null;
 }
 
 const codigoNombre = (v) => (v && typeof v === 'object' ? { codigo: v.codigo ?? null, nombre: v.nombre ?? '' } : null);
