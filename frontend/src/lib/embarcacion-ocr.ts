@@ -104,7 +104,7 @@ export function extractEmbarcacionFromOcrDocs(docs: Documents, referenceDate = n
     const doc = docs[slot];
     return Boolean(doc?.ocr && (!doc.status || doc.status === 'done'));
   });
-  if (hasOcrDoc && !result.navegacion) {
+  if (hasOcrDoc) {
     result.navegacion = DEFAULT_AREA_NAVEGACION;
   }
   return result;
@@ -114,9 +114,11 @@ export function mergeEmbarcacionFromOcr(current: Embarcacion = {}, docs: Documen
   // El formulario guarda los campos borrados como ''. Los campos vírgenes no tienen clave.
   const values = extractEmbarcacionFromOcrDocs(docs, referenceDate);
   const missing = (Object.keys(values) as CampoEmbarcacion[]).filter(key => current[key] === undefined);
-  if (!missing.length) return current;
+  const needsFixedNavegacion = current.navegacion !== DEFAULT_AREA_NAVEGACION;
+  if (!missing.length && !needsFixedNavegacion) return current;
   const merged = { ...current };
   for (const key of missing) merged[key] = values[key];
+  if (needsFixedNavegacion) merged.navegacion = DEFAULT_AREA_NAVEGACION;
   return merged;
 }
 

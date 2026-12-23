@@ -62,7 +62,7 @@ test('patente, RENAVE y navegabilidad completan las cuatro descripciones en orde
   assert.deepEqual(data, {
     nombre: 'ANGEL FALLS', matricula: 'ARSK-CA-0145', tipo: 'Otro', uso: 'Transporte de Carga',
     marca: 'HITACHI ZOSEN CORPORATION', ano: '1997', arqueoBruto: '37709', arqueoNeto: '23950',
-    serial: '9165190', adquisicion: '2025-10-02', navegacion: 'Caribe',
+    serial: '9165190', adquisicion: '2025-10-02', navegacion: DEFAULT_AREA_NAVEGACION,
   });
   assert.equal(extractEmbarcacionFromOcrDocs({ renave }).uso, 'Transporte de Carga');
   const summary = buildEmbarcacionDescripciones(data);
@@ -72,7 +72,7 @@ test('patente, RENAVE y navegabilidad completan las cuatro descripciones en orde
   assert.match(summary.xdescrip1, /ANGEL FALLS/);
   assert.match(summary.xdescrip2, /1997/);
   assert.match(summary.xdescrip3, /ARSK-CA-0145/);
-  assert.match(summary.xdescrip4, /Caribe/);
+  assert.match(summary.xdescrip4, /Aguas Venezolanas/);
 });
 
 test('omite lecturas inválidas y permite completar desde documentos secundarios', () => {
@@ -252,7 +252,7 @@ test('materialCasco restringe Recreo a Fibra de Vidrio, permite 4 en Comercial y
   );
 });
 
-test('navegacion se prellena con Aguas Venezolanas, respeta OCR y xdescrip1 incluye Material de casco', () => {
+test('navegacion siempre queda fija en Aguas Venezolanas frente a OCR o estado previo y xdescrip1 incluye Material de casco', () => {
   assert.equal(DEFAULT_AREA_NAVEGACION, 'Aguas Venezolanas');
   assert.equal(
     extractEmbarcacionFromOcrDocs({ embarcacion: { ocr: { nombreEmbarcacion: 'ORINOCO' } } }, referenceDate).navegacion,
@@ -263,12 +263,32 @@ test('navegacion se prellena con Aguas Venezolanas, respeta OCR y xdescrip1 incl
       embarcacion: { ocr: { nombreEmbarcacion: 'ORINOCO' } },
       navegabilidad: { ocr: { areaNavegacion: 'Caribe' } },
     }, referenceDate).navegacion,
-    'Caribe',
+    'Aguas Venezolanas',
+  );
+  assert.equal(
+    extractEmbarcacionFromOcrDocs({
+      navegabilidad: { ocr: { areaNavegacion: 'Internacional' } },
+    }, referenceDate).navegacion,
+    'Aguas Venezolanas',
   );
   assert.equal(
     mergeEmbarcacionFromOcr({ navegacion: '' }, { embarcacion: licencia }, referenceDate).navegacion,
-    '',
+    'Aguas Venezolanas',
   );
+  assert.equal(
+    mergeEmbarcacionFromOcr({ navegacion: 'Caribe' }, { embarcacion: licencia }, referenceDate).navegacion,
+    'Aguas Venezolanas',
+  );
+  assert.equal(
+    mergeEmbarcacionFromOcr(
+      { navegacion: 'Internacional' },
+      { embarcacion: licencia, navegabilidad: { ocr: { areaNavegacion: 'Caribe' } } },
+      referenceDate,
+    ).navegacion,
+    'Aguas Venezolanas',
+  );
+  const alreadyFixed = { nombre: 'ORINOCO', navegacion: DEFAULT_AREA_NAVEGACION };
+  assert.equal(mergeEmbarcacionFromOcr(alreadyFixed, {}, referenceDate), alreadyFixed);
 
   const summary = buildEmbarcacionDescripciones({
     ...validEmbarcacion,

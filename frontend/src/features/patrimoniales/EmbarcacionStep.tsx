@@ -127,7 +127,7 @@ export function EmbarcacionStep() {
 
   useEffect(() => {
     const current = useWizardStore.getState().patrimoniales.embarcacion;
-    if (current?.navegacion !== undefined) return;
+    if (current?.navegacion === DEFAULT_AREA_NAVEGACION) return;
     const siguiente: Partial<Record<CampoEmbarcacion, string>> = {
       ...current,
       navegacion: DEFAULT_AREA_NAVEGACION,
@@ -135,11 +135,15 @@ export function EmbarcacionStep() {
     const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
       buildEmbarcacionDescripciones(siguiente);
     guardar({ embarcacion: siguiente, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
-  }, [guardar]);
+  }, [embarcacion?.navegacion, guardar]);
 
   useEffect(() => {
     const validar = () => {
-      const nextErrors = validateEmbarcacion(embarcacion);
+      const normalizada: Partial<Record<CampoEmbarcacion, string>> = {
+        ...embarcacion,
+        navegacion: DEFAULT_AREA_NAVEGACION,
+      };
+      const nextErrors = validateEmbarcacion(normalizada);
       const nextTouched: Partial<Record<CampoEmbarcacion, boolean>> = {};
       for (const campo of grupos.flat()) nextTouched[campo.key] = true;
       setTouched(nextTouched);
@@ -150,8 +154,8 @@ export function EmbarcacionStep() {
         return false;
       }
       const { datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 } =
-        buildEmbarcacionDescripciones(embarcacion);
-      guardar({ datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
+        buildEmbarcacionDescripciones(normalizada);
+      guardar({ embarcacion: normalizada, datosBien, tipo, descripcion, xdescrip1, xdescrip2, xdescrip3, xdescrip4 });
       return true;
     };
     const wizard = window as Window & { __validateStep3?: () => boolean };
@@ -160,7 +164,12 @@ export function EmbarcacionStep() {
   }, [embarcacion, guardar]);
 
   function actualizar(key: CampoEmbarcacion, valor: string) {
-    const siguiente: Partial<Record<CampoEmbarcacion, string>> = { ...embarcacion, [key]: valor };
+    if (key === 'navegacion') return;
+    const siguiente: Partial<Record<CampoEmbarcacion, string>> = {
+      ...embarcacion,
+      [key]: valor,
+      navegacion: DEFAULT_AREA_NAVEGACION,
+    };
     if (key === 'uso' && isUsoRecreo(valor) && siguiente.materialCasco !== 'Fibra de Vidrio') {
       siguiente.materialCasco = 'Fibra de Vidrio';
     }
@@ -173,11 +182,14 @@ export function EmbarcacionStep() {
   return (
     <form noValidate onSubmit={event => event.preventDefault()} className="grid grid-cols-1 gap-5 sm:grid-cols-2">
       {grupos.flat().map(campo => {
+        const isNavegacion = campo.key === 'navegacion';
         const options = campo.key === 'materialCasco'
           ? getAllowedMaterialesCasco(embarcacion?.uso)
           : campo.options;
         const props = {
-          'aria-label': campo.label, required: campo.required, value: embarcacion?.[campo.key] ?? '',
+          'aria-label': campo.label,
+          required: campo.required,
+          value: isNavegacion ? DEFAULT_AREA_NAVEGACION : (embarcacion?.[campo.key] ?? ''),
           onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
             actualizar(campo.key, event.target.value),
           onBlur: () => {
@@ -196,6 +208,11 @@ export function EmbarcacionStep() {
               </Select>
             ) : (
               <Input {...props} type={campo.type ?? 'text'} maxLength={250}
+                readOnly={isNavegacion}
+                disabled={isNavegacion}
+                className={isNavegacion
+                  ? 'bg-slate-100 text-slate-600 cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed disabled:hover:border-slate-200'
+                  : undefined}
                 pattern={campo.required && !campo.type ? '.*\\S.*' : undefined}
                 min={campo.key === 'ano' ? currentYear - EMBARCACION_MAX_ANTIGUEDAD : campo.type === 'number' ? 0 : undefined}
                 max={campo.key === 'ano' ? currentYear : campo.key === 'adquisicion' ? today : undefined}
