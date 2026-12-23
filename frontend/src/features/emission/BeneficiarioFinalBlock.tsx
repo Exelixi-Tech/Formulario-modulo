@@ -47,14 +47,16 @@ export function BeneficiarioFinalBlock({
   prefix, dePersona, value, onChange, errors, nivel = 1, consultas = {}, onConsultar, titulo,
 }: Props) {
   const bf = value ?? BENEFICIARIO_FINAL_VACIO();
-  const esJ = bf.tipo_cedula === 'J';
+  // Último nivel de la cadena (J-J-V / J-J-E): solo persona natural, no se ofrece J.
+  const soloNatural = nivel >= BF_MAX_NIVELES;
+  const esJ = bf.tipo_cedula === 'J' && !soloNatural;
   const patch = (p: Partial<BeneficiarioFinal>) => onChange({ ...bf, ...p });
   // Nivel 1 conserva las claves de siempre (bf_rif); los anidados usan bf2_rif, bf3_rif...
   const ek = nivel === 1 ? prefix : `${prefix}${nivel}`;
   const err = (k: keyof BeneficiarioFinalErrors) => errors[`${ek}_${k}`];
 
   const doc = String(bf.rif ?? '');
-  const tipo = bf.tipo_cedula || 'V';
+  const tipo = soloNatural && bf.tipo_cedula === 'J' ? 'V' : bf.tipo_cedula || 'V';
   const consulta = consultas[claveBf(tipo, doc)];
   // Si el documento existe con otro tipo de persona (ej. V-123 que es J) no se acepta ni se oculta nada.
   const tipoMsg = bfTipoMensaje(tipo, consulta);
@@ -76,6 +78,7 @@ export function BeneficiarioFinalBlock({
       {nivel === 1 ? (
         <p className="sm:col-span-2 text-xs text-slate-500 leading-relaxed">
           Por ser persona jurídica, indica la persona natural (o la empresa) que es dueña final {dePersona}.
+          Si es una empresa, su beneficiario final debe ser una persona natural (V o E).
           Es obligatorio para continuar.
         </p>
       ) : (
@@ -95,6 +98,7 @@ export function BeneficiarioFinalBlock({
           identificacion={bf.rif}
           maxLength={9}
           sinPasaporte
+          allowJuridico={!soloNatural}
           onTipoDocChange={(v) =>
             patch(
               v === 'J'

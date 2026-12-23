@@ -14,6 +14,8 @@ import {
   etiquetaBeneficiarioFinalActual,
   validateBeneficiarioFinal,
   validateCadenaBeneficiarioFinal,
+  BF_MAX_NIVELES,
+  BF_MSG_SOLO_NATURAL,
   cadenaBfTieneErrores,
   normalizarCadenaBeneficiarioFinal,
   parseConsultaBf,
@@ -179,18 +181,32 @@ test('V existente: no se piden nombre ni apellido', () => {
 
 test('repetidos: tomador, por documento y por cid', () => {
   assert.ok(!sinErrores({ ...J2, beneficiario_final: { ...V1, rif: '400849020' } }));
-  assert.ok(!sinErrores({ ...J2, beneficiario_final: { ...J3, rif: '500100200', beneficiario_final: V1 } }));
-  const c = { [claveBf('J', '500100300')]: consultaJ(false, '400849020') };
-  const niv = validateCadenaBeneficiarioFinal({ ...J2, beneficiario_final: { ...J3, beneficiario_final: V1 } }, ['400849020'], c, HOY);
+  assert.ok(!sinErrores({ ...J2, beneficiario_final: { ...V1, rif: '500100200' } }));
+  const c = { [claveBf('V', '12345678')]: { existe: true, tipo: 'N', nombre: 'JUAN PEREZ', tiene_bf: null, cid: 'V-400849020', bf_nombre: '' } };
+  const niv = validateCadenaBeneficiarioFinal({ ...J2, beneficiario_final: V1 }, ['400849020'], c, HOY);
   assert.ok(niv[1].errores.rif);
 });
 
-test('profundidad: J-J-J-V ok; un cuarto J falla', () => {
-  assert.equal(sinErrores({ ...J2, beneficiario_final: { ...J3, beneficiario_final: V1 } }), true);
-  const niv = validateCadenaBeneficiarioFinal(
-    { ...J2, beneficiario_final: { ...J3, beneficiario_final: { ...J4, beneficiario_final: V1 } } }, [], {}, HOY);
-  assert.equal(niv.length, 3);
-  assert.match(niv[2].errores.cadena ?? '', /Máximo 3 niveles/);
+test('cadena: J-V, J-E, J-J-V y J-J-E ok; J-J-J nunca (ni con V debajo, ni si ese J ya tiene BF)', () => {
+  const E1 = { ...V1, tipo_cedula: 'E' as const, rif: '87654321' };
+  assert.equal(BF_MAX_NIVELES, 2);
+  assert.equal(sinErrores(V1), true);
+  assert.equal(sinErrores(E1), true);
+  assert.equal(sinErrores({ ...J2, beneficiario_final: V1 }), true);
+  assert.equal(sinErrores({ ...J2, beneficiario_final: E1 }), true);
+  // J-J-J (con o sin persona natural debajo): rechazado en el nivel 2 y no se pide un tercer nivel
+  for (const jjj of [{ ...J2, beneficiario_final: J3 }, { ...J2, beneficiario_final: { ...J3, beneficiario_final: V1 } },
+    { ...J2, beneficiario_final: { ...J3, beneficiario_final: { ...J4, beneficiario_final: V1 } } }]) {
+    const niv = validateCadenaBeneficiarioFinal(jjj, ['400849020'], {}, HOY);
+    assert.equal(niv.length, 2);
+    assert.equal(niv[1].errores.tipo_cedula, BF_MSG_SOLO_NATURAL);
+  }
+  // el J del nivel 2 ya existe con BF en Sis2000: igual se rechaza
+  const c = { [claveBf('J', '500100300')]: consultaJ(true, '500100300') };
+  assert.equal(sinErrores({ ...J2, beneficiario_final: J3 }, c), false);
+  // el payload nunca lleva un tercer nivel
+  const n = normalizarCadenaBeneficiarioFinal({ ...J2, beneficiario_final: { ...J3, beneficiario_final: V1 } });
+  assert.equal(n.beneficiario_final?.beneficiario_final, undefined);
 });
 
 test('normalizar cadena: existente con BF corta; existente V solo documento; reemplazar solo nivel 1', () => {
@@ -205,10 +221,10 @@ test('normalizar cadena: existente con BF corta; existente V solo documento; ree
     normalizarCadenaBeneficiarioFinal({ ...V1, apellido: '' }, c),
     { tipo_cedula: 'V', rif: '12345678', nombre: 'JUAN PEREZ' });
   const n = normalizarCadenaBeneficiarioFinal(
-    { ...J2, reemplazar: true, beneficiario_final: { ...J3, reemplazar: true, beneficiario_final: { ...V1, sexo: 'M', fnac: '' } } }, {});
+    { ...J2, reemplazar: true, beneficiario_final: { ...V1, reemplazar: true, sexo: 'M', fnac: '' } }, {});
   assert.equal(n.reemplazar, true);
   assert.equal(n.beneficiario_final?.reemplazar, undefined);
-  assert.deepEqual(n.beneficiario_final?.beneficiario_final,
+  assert.deepEqual(n.beneficiario_final,
     { tipo_cedula: 'V', rif: '12345678', nombre: 'Juan', apellido: 'Pérez', sexo: 'M' });
 });
 
