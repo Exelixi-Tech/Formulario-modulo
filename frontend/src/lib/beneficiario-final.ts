@@ -181,11 +181,16 @@ export function estadoBeneficiarioFinal(
 }
 
 // ---------------------------------------------------------------------------
-// Cadena J -> J -> V (hasta 3 niveles debajo del tomador)
+// Cadena J -> J -> V (hasta 2 niveles debajo del tomador; el último siempre persona natural)
 // ---------------------------------------------------------------------------
 
-/** Máximo de niveles de BF debajo del tomador/titular (J-J-J-V). Igual que nest-api. */
-export const BF_MAX_NIVELES = 3;
+/**
+ * Máximo de niveles de BF debajo del tomador/titular. Igual que nest-api.
+ * Se permiten J-V, J-E, J-J-V y J-J-E; nunca J-J-J: el último nivel solo admite persona natural.
+ */
+export const BF_MAX_NIVELES = 2;
+export const BF_MSG_SOLO_NATURAL =
+  'Este beneficiario final debe ser una persona natural (V o E): la cadena no puede tener otra empresa (J).';
 
 /** Resultado de `POST /v1/beneficiario-final/consulta` (ya normalizado para la pantalla). */
 export interface BfConsulta {
@@ -320,6 +325,9 @@ export function validateCadenaBeneficiarioFinal(
         ...(errores.rif ? { rif: errores.rif } : {}),
       };
     }
+    // Último nivel: nunca otra empresa (J-J-J), aunque ese J ya exista con BF.
+    const jNoPermitido = nivel === BF_MAX_NIVELES && String(actual.tipo_cedula ?? '').toUpperCase() === 'J';
+    if (jNoPermitido) errores.tipo_cedula = BF_MSG_SOLO_NATURAL;
     if (tipoMsg && !errores.rif) errores.rif = tipoMsg;
     const cidDigits = soloDigitos(c?.cid);
     if (!errores.rif && cidDigits && vistos.includes(cidDigits)) {
@@ -329,12 +337,7 @@ export function validateCadenaBeneficiarioFinal(
     const dg = soloDigitos(actual.rif);
     if (dg) vistos.push(dg);
     if (cidDigits) vistos.push(cidDigits);
-    if (!bfNecesitaAnidado(actual, c)) break;
-    if (nivel === BF_MAX_NIVELES) {
-      errores.cadena =
-        `Máximo ${BF_MAX_NIVELES} niveles: el del nivel ${nivel} debe ser una persona natural o una empresa que ya tenga beneficiario final`;
-      break;
-    }
+    if (jNoPermitido || !bfNecesitaAnidado(actual, c)) break;
     actual = actual.beneficiario_final ?? BENEFICIARIO_FINAL_VACIO();
   }
   return out;
