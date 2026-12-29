@@ -37,6 +37,11 @@ import { shouldUseTarjetaPublicApi, withTarjetaFlowQuery } from './rcv-tarjeta-f
 import { toast } from '../store/toastStore';
 import { persistFlowHandoff, readFlowHandoff, encodeFlowHandoff } from './flow-handoff';
 import { mergeExelixiWizardHandoff } from './exelixi-wizard-handoff';
+import {
+  resolveIsEmbarcaciones,
+  sanitizePatrimonialesForProduct,
+  type PatrimonialesWithLegacyOcrSig,
+} from './embarcacion-ocr';
 
 /** Las ampliaciones del handoff (snapshot en sessionStorage, merge Exélixi, hidratación local) son solo de patrimoniales. */
 function isPatrimonialHandoff(state?: Record<string, unknown> | null): boolean {
@@ -285,6 +290,16 @@ function makeBridge(): BridgeAPI {
     // sobrescribirían el expediente procesado en la sesión del flujo.
     if (order !== 1) delete out.documents;
     const payload = enrichBridgePayloadForSave(out, getModuleTokenKey());
+    if (payload.patrimoniales && typeof payload.patrimoniales === 'object') {
+      const effectiveMeta =
+        payload.metadataCanal && typeof payload.metadataCanal === 'object'
+          ? (payload.metadataCanal as Record<string, unknown>)
+          : null;
+      payload.patrimoniales = sanitizePatrimonialesForProduct(
+        payload.patrimoniales as PatrimonialesWithLegacyOcrSig,
+        resolveIsEmbarcaciones(effectiveMeta, getModuleTokenKey()),
+      );
+    }
     persistFlowHandoff(payload);
     if (isPatrimonialHandoff(payload)) mergeExelixiWizardHandoff(payload);
     return payload;

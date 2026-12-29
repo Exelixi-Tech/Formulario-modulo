@@ -1,3 +1,4 @@
+import { isEmbarcacionesMetadata, nauticalDocTypes } from './embarcacion-ocr';
 import { mergeExelixiWizardHandoff, type ExelixiWizardHandoff } from './exelixi-wizard-handoff';
 import type { DocType, DocumentState, TomadorData, VehicleData } from '../types';
 import {
@@ -245,6 +246,22 @@ export function applyExelixiOcrHandoff(
     }
   }
 
+  const store = useWizardStore.getState();
+  const meta = store.metadataCanal;
+  const hasProductMetadata = Boolean(String(meta?.cproducto ?? '').trim() || String(meta?.xform ?? '').trim());
+  const nauticalHandoff = isPatrimoniales() &&
+    isEmbarcacionesMetadata(hasProductMetadata ? meta : handoff.metadataCanal);
+  const hasSid = Boolean(new URLSearchParams(window.location.search).get('sid'));
+  // Con sesión Nexus, los documentos recién hidratados pertenecen a esta emisión.
+  const hasBridgeOcr = hasSid &&
+    nauticalDocTypes.some(type => store.documents[type]?.status === 'done');
+  const supportDocTypes: OcrDocType[] = [
+    'acta_constitutiva',
+    'cedula_rep_legal',
+    'recibo_servicio',
+    'referencia_bancaria',
+    'declaracion_islr',
+  ];
   const docTypes: OcrDocType[] = [
     'cedula',
     'cedula_titular',
@@ -254,6 +271,7 @@ export function applyExelixiOcrHandoff(
     'rif',
     'pasaporte',
     'compra_venta',
+    ...(nauticalHandoff && !hasBridgeOcr ? nauticalDocTypes.filter(type => handoff.ocrData[type]) : []),
   ];
   for (const type of docTypes) {
     const fields = handoff.ocrData[type];
@@ -262,6 +280,14 @@ export function applyExelixiOcrHandoff(
       setters.setDocState(type, { status: 'done', progress: 100, ocr: fields, hash });
     } else {
       setters.setDocState(type, defaultDoc('idle'));
+    }
+  }
+  for (const type of supportDocTypes) {
+    if (hasSid && store.documents[type]?.status === 'done') continue;
+    const fields = handoff.ocrData[type];
+    const hash = handoff.documentHashes?.[type];
+    if (fields || hash) {
+      setters.setDocState(type, { status: 'done', progress: 100, ...(fields ? { ocr: fields } : {}), hash });
     }
   }
 
@@ -352,6 +378,10 @@ export function applyExelixiOcrHandoff(
   }
 
   applyFuneralOcrCedulas();
+
+  if (nauticalHandoff && !hasProductMetadata && handoff.metadataCanal) {
+    store.setMetadataCanal({ ...store.metadataCanal, ...handoff.metadataCanal });
+  }
 
   if (isTarjetaOcrHandoff(handoff)) {
     const fromTarjeta = handoff.tarjeta ? metadataFromTarjetaHandoff(handoff.tarjeta) : {};
