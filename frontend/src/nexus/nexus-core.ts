@@ -113,6 +113,8 @@ export interface NexusVerifyResult {
   active: boolean;
   product?: 'rcv' | 'funerario';
   empresa?: { id: number; nombre: string; rif: string };
+  /** Marca de la empresa en Nexus (logo relativo a nexus-api y color principal). */
+  marca?: { logoUrl?: string | null; colorPrincipal?: string | null; version?: number } | null;
   submodulo?: {
     id: number;
     nombre: string;
@@ -203,6 +205,7 @@ export async function verifyNexusAccess(nexusApiUrl: string): Promise<NexusVerif
         access_token?: string;
         product?: NexusVerifyResult['product'];
         empresa?: NexusVerifyResult['empresa'];
+        marca?: NexusVerifyResult['marca'];
         submodulo?: NexusVerifyResult['submodulo'];
         reason?: string;
       };
@@ -221,6 +224,7 @@ export async function verifyNexusAccess(nexusApiUrl: string): Promise<NexusVerif
           active: true,
           product: data.product,
           empresa: data.empresa,
+          marca: data.marca,
           submodulo: data.submodulo,
         };
       }

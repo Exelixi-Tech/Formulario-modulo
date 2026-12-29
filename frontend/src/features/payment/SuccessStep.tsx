@@ -6,8 +6,10 @@ import {
   Calendar, Share2, Copy, ExternalLink,
 } from 'lucide-react';
 import { formatUsdShort } from '../../lib/money';
+import { useEmpresa } from '../../empresa/EmpresaProvider';
 
 export function SuccessStep() {
+  const empresa = useEmpresa();
   const { policy, tomador, selectedPlan, reset } = useWizardStore();
 
   const holder = [tomador.nombre, tomador.apellido].filter(Boolean).join(' ') || 'Cliente';
@@ -38,7 +40,7 @@ export function SuccessStep() {
     } else {
       toast.warning(
         'PDF no disponible',
-        'La Mundial no devolvió URL de descarga para esta emisión. Contacta soporte.',
+        `${empresa.nombre} no devolvió URL de descarga para esta emisión. Contacta soporte.`,
         5000,
       );
     }
@@ -72,7 +74,7 @@ export function SuccessStep() {
               <p className="text-[0.65rem] font-bold tracking-widest text-slate-500 uppercase">
                 Certificado digital
               </p>
-              <p className="text-xs text-slate-500 mt-0.5">La Mundial de Seguros</p>
+              <p className="text-xs text-slate-500 mt-0.5">{empresa.nombreLargo}</p>
             </div>
             <div className="flex items-center gap-1.5 text-[0.6rem] font-bold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-2.5 py-1 rounded-full uppercase tracking-wider">
               <CheckCircle2 size={10} />

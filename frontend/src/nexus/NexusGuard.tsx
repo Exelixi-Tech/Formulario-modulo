@@ -14,6 +14,7 @@ function hasNexusAccessToken(): boolean {
 // ─── Context ──────────────────────────────────────────────────────────────────
 interface NexusContextValue {
   empresa: NexusVerifyResult['empresa'];
+  marca?: NexusVerifyResult['marca'];
   submodulo: NexusVerifyResult['submodulo'];
 }
 
@@ -110,6 +111,7 @@ type GuardStatus = 'loading' | 'active' | 'blocked';
 interface GuardState {
   status: GuardStatus;
   empresa?: NexusVerifyResult['empresa'];
+  marca?: NexusVerifyResult['marca'];
   submodulo?: NexusVerifyResult['submodulo'];
   reason?: string;
 }
@@ -177,7 +179,7 @@ export function NexusGuard({ children, recheckInterval = 30 }: NexusGuardProps) 
       }
       everActive.current = true;
       transientRetries.current = 0;
-      setState({ status: 'active', empresa: result.empresa, submodulo: result.submodulo });
+      setState({ status: 'active', empresa: result.empresa, marca: result.marca, submodulo: result.submodulo });
     } else {
       if (result.transient) {
         if (everActive.current) {
@@ -227,7 +229,7 @@ export function NexusGuard({ children, recheckInterval = 30 }: NexusGuardProps) 
   );
 
   return (
-    <NexusContext.Provider value={{ empresa: state.empresa, submodulo: state.submodulo }}>
+    <NexusContext.Provider value={{ empresa: state.empresa, marca: state.marca, submodulo: state.submodulo }}>
       {children}
     </NexusContext.Provider>
   );

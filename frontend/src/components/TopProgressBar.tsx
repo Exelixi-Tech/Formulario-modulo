@@ -4,8 +4,10 @@ import { getProductConfig } from '../lib/product';
 import { isCotizadorFlow } from '../lib/cotizador-flow';
 import { publicAsset } from '../lib/app-base';
 import { tarjetaYaPagada } from '../lib/rcv-tarjeta-flow';
+import { useEmpresa, LogoEmpresa } from '../empresa/EmpresaProvider';
 
 export function TopProgressBar() {
+  const empresa = useEmpresa();
   const step = useWizardStore((s) => s.step);
   const metadataCanal = useWizardStore((s) => s.metadataCanal);
   // Tarjeta ya pagada en caja: sin paso Pago.
@@ -64,21 +66,18 @@ export function TopProgressBar() {
             ) : (
               <>
                 <div className="relative w-7 h-7 rounded-lg bg-white grid place-items-center shadow-[0_4px_12px_rgba(15,26,90,0.32)] ring-1 ring-slate-200 flex-shrink-0 overflow-hidden">
-                  <img
-                    src={publicAsset('logo-isotipo-transparente.png')}
-                    alt="La Mundial"
-                    className="w-5 h-5 object-contain"
-                    draggable={false}
-                  />
+                  <LogoEmpresa variante="isotipo" className="w-5 h-5 object-contain" textClassName="text-[0.7rem] font-black text-indigo-700" />
                   <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-white" />
                 </div>
                 <div className="min-w-0">
                   <p className="font-wordmark text-indigo-700 text-[0.95rem] leading-none truncate">
-                    La Mundial
+                    {empresa.nombre}
                   </p>
-                  <p className="text-[0.55rem] text-fuchsia-500 font-bold leading-tight tracking-[0.18em] uppercase mt-0.5">
-                    de Seguros
-                  </p>
+                  {empresa.esPrincipal && (
+                    <p className="text-[0.55rem] text-fuchsia-500 font-bold leading-tight tracking-[0.18em] uppercase mt-0.5">
+                      de Seguros
+                    </p>
+                  )}
                 </div>
               </>
             )}
