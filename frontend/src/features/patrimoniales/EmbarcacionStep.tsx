@@ -62,10 +62,10 @@ export function buildEmbarcacionDescripciones(
     datosBien: (embarcacion?.nombre?.trim() || '').slice(0, 120),
     tipo: embarcacion?.tipo || '',
     descripcion: lineas[3].slice(0, 240),
-    xdescrip1: lineas[0],
-    xdescrip2: lineas[1],
-    xdescrip3: lineas[2],
-    xdescrip4: lineas[3],
+    xdescrip1: lineas[0].slice(0, 250),
+    xdescrip2: lineas[1].slice(0, 250),
+    xdescrip3: lineas[2].slice(0, 250),
+    xdescrip4: lineas[3].slice(0, 250),
   };
 }
 

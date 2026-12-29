@@ -9,7 +9,7 @@ const vite = await createServer({
 after(() => vite.close());
 const {
   DEFAULT_AREA_NAVEGACION, EMBARCACION_MAX_ANTIGUEDAD, MATERIALES_CASCO_COMERCIAL, MATERIALES_CASCO_RECREO,
-  isEmbarcacionesMetadata, resolveIsEmbarcaciones, isUsoRecreo, getAllowedMaterialesCasco, normalizeMaterialCasco,
+  isEmbarcacionesMetadata, resolveIsEmbarcaciones, hasConfirmedNonEmbarcacionMetadata, isUsoRecreo, getAllowedMaterialesCasco, normalizeMaterialCasco,
   extractEmbarcacionFromOcrDocs, mergeEmbarcacionFromOcr,
   getNauticalOcrSignature, syncEmbarcacionFromOcr,
   hasResidualNauticalPatrimoniales, sanitizePatrimonialesForProduct, todayYmd,
@@ -135,6 +135,33 @@ test('buildEmbarcacionDescripciones acota datosBien a 120 y descripcion a 240 ma
   assert.equal(summary.xdescrip4.length, 248);
   assert.equal(summary.descripcion.length, 240);
   assert.equal(summary.descripcion, summary.xdescrip4.slice(0, 240));
+
+  const overflow = {
+    ...validEmbarcacion,
+    nombre: 'A'.repeat(260),
+    marca: 'B'.repeat(260),
+    motores: 'C'.repeat(260),
+    puerto: 'D'.repeat(260),
+    navegacion: DEFAULT_AREA_NAVEGACION,
+  };
+  const truncated = buildEmbarcacionDescripciones(overflow);
+  assert.ok(truncated.lineas[0].length > 250);
+  assert.ok(truncated.lineas[1].length > 250);
+  assert.ok(truncated.lineas[2].length > 250);
+  assert.ok(truncated.lineas[3].length > 250);
+  assert.equal(truncated.xdescrip1.length, 250);
+  assert.equal(truncated.xdescrip2.length, 250);
+  assert.equal(truncated.xdescrip3.length, 250);
+  assert.equal(truncated.xdescrip4.length, 250);
+  assert.equal(truncated.xdescrip1, truncated.lineas[0].slice(0, 250));
+  assert.equal(truncated.xdescrip2, truncated.lineas[1].slice(0, 250));
+  assert.equal(truncated.xdescrip3, truncated.lineas[2].slice(0, 250));
+  assert.equal(truncated.xdescrip4, truncated.lineas[3].slice(0, 250));
+  const overflowErrors = validateEmbarcacion(overflow, referenceDate);
+  assert.match(overflowErrors.nombre, /250/);
+  assert.match(overflowErrors.marca, /250/);
+  assert.match(overflowErrors.serial, /250/);
+  assert.match(overflowErrors.puerto, /250/);
 });
 
 test('el snapshot patrimonial general limpia rastro náutico (incluyendo datosBien/tipo/descripcion) y preserva bienes de Hogar/Condominio', () => {
@@ -186,21 +213,43 @@ test('la firma OCR es determinística, exige done y detecta archivos o lecturas 
   }
 });
 
-test('documentos de un barco nuevo reemplazan la embarcación anterior completa', () => {
+test('reemplazar documento OCR actualiza campos no editados y conserva ediciones y borrados manuales', () => {
   const prevDocs = { embarcacion: { ...patente, status: 'done', hash: 'barco-viejo' } };
   const prevSignature = getNauticalOcrSignature(prevDocs);
-  const old = Object.freeze({
-    nombre: 'BARCO VIEJO', matricula: 'VIEJA', marca: 'MARCA ANTERIOR', motores: '2x250HP',
-  });
   const docs = { embarcacion: { ...licencia, status: 'done', hash: 'nuevo-barco' } };
-  const result = syncEmbarcacionFromOcr(old, docs, prevSignature, referenceDate);
-  assert.equal(result.changed, true);
-  assert.equal(result.ocrSignature, getNauticalOcrSignature(docs));
-  assert.deepEqual(result.embarcacion, extractEmbarcacionFromOcrDocs(docs, referenceDate));
-  assert.equal(result.embarcacion.nombre, 'LA CONSOLATA');
-  assert.equal(result.embarcacion.marca, undefined);
-  assert.equal(result.embarcacion.motores, undefined);
-  assert.equal(old.nombre, 'BARCO VIEJO');
+
+  // Sin ediciones manuales: reemplaza completamente por el nuevo documento
+  const untouched = Object.freeze(extractEmbarcacionFromOcrDocs(prevDocs, referenceDate));
+  const fullReplace = syncEmbarcacionFromOcr(untouched, docs, prevSignature, referenceDate);
+  assert.equal(fullReplace.changed, true);
+  assert.equal(fullReplace.ocrSignature, getNauticalOcrSignature(docs));
+  assert.deepEqual(fullReplace.embarcacion, extractEmbarcacionFromOcrDocs(docs, referenceDate));
+  assert.equal(fullReplace.embarcacion.nombre, 'LA CONSOLATA');
+  assert.equal(fullReplace.embarcacion.marca, undefined);
+  assert.equal(fullReplace.embarcacion.ano, undefined);
+
+  // Con ediciones y borrados manuales: conserva lo editado/borrado y actualiza lo no editado
+  const edited = Object.freeze({
+    ...extractEmbarcacionFromOcrDocs(prevDocs, referenceDate),
+    nombre: 'NOMBRE EDITADO MANUAL',
+    matricula: '',
+    motores: '2x250HP',
+  });
+  const mergedReplace = syncEmbarcacionFromOcr(edited, docs, prevSignature, referenceDate);
+  assert.equal(mergedReplace.changed, true);
+  assert.equal(mergedReplace.ocrSignature, getNauticalOcrSignature(docs));
+  assert.equal(mergedReplace.embarcacion.nombre, 'NOMBRE EDITADO MANUAL');
+  assert.equal(mergedReplace.embarcacion.matricula, '');
+  assert.equal(mergedReplace.embarcacion.motores, '2x250HP');
+  assert.equal(mergedReplace.embarcacion.tipo, 'Motor');
+  assert.equal(mergedReplace.embarcacion.uso, 'Transporte de Pasajeros');
+  assert.equal(mergedReplace.embarcacion.puerto, 'CIUDAD GUAYANA');
+  assert.equal(mergedReplace.embarcacion.arqueoBruto, '2.50');
+  assert.equal(mergedReplace.embarcacion.arqueoNeto, '0.62');
+  assert.equal(mergedReplace.embarcacion.marca, undefined);
+  assert.equal(mergedReplace.embarcacion.ano, undefined);
+  assert.equal(mergedReplace.embarcacion.navegacion, DEFAULT_AREA_NAVEGACION);
+  assert.equal(edited.nombre, 'NOMBRE EDITADO MANUAL');
 });
 
 test('la misma firma rellena campos vírgenes y conserva ediciones y borrados manuales', () => {
@@ -218,23 +267,41 @@ test('la misma firma rellena campos vírgenes y conserva ediciones y borrados ma
   assert.equal(repeated.embarcacion, result.embarcacion);
 });
 
-test('syncEmbarcacionFromOcr sin OCR limpia si había firma previa y respeta carga manual si no la había', () => {
+test('syncEmbarcacionFromOcr sin OCR elimina campos OCR, conserva ediciones manuales y respeta carga manual sin firma previa', () => {
   const docs = { embarcacion: { ...patente, status: 'done' } };
   const signature = getNauticalOcrSignature(docs);
-  const current = { nombre: 'BARCO CON OCR', matricula: 'ARSK-CA-0145', motores: '2x300HP' };
+  const fromOcr = extractEmbarcacionFromOcrDocs(docs, referenceDate);
 
-  const cleared = syncEmbarcacionFromOcr(current, {}, signature, referenceDate);
-  assert.equal(cleared.changed, true);
-  assert.equal(cleared.ocrSignature, '');
-  assert.deepEqual(cleared.embarcacion, { navegacion: DEFAULT_AREA_NAVEGACION });
+  // Sin ediciones manuales vuelve a { navegacion: 'Aguas Venezolanas' }
+  const clearedAll = syncEmbarcacionFromOcr(fromOcr, {}, signature, referenceDate);
+  assert.equal(clearedAll.changed, true);
+  assert.equal(clearedAll.ocrSignature, '');
+  assert.deepEqual(clearedAll.embarcacion, { navegacion: DEFAULT_AREA_NAVEGACION });
+
+  // Con ediciones y borrados manuales solo elimina campos intactos del OCR anterior
+  const withManualEdits = {
+    ...fromOcr,
+    nombre: 'BARCO EDITADO',
+    matricula: '',
+    motores: '2x300HP',
+  };
+  const clearedPartial = syncEmbarcacionFromOcr(withManualEdits, {}, signature, referenceDate);
+  assert.equal(clearedPartial.changed, true);
+  assert.equal(clearedPartial.ocrSignature, '');
+  assert.deepEqual(clearedPartial.embarcacion, {
+    nombre: 'BARCO EDITADO',
+    matricula: '',
+    motores: '2x300HP',
+    navegacion: DEFAULT_AREA_NAVEGACION,
+  });
 
   const alreadyEmpty = syncEmbarcacionFromOcr({ navegacion: DEFAULT_AREA_NAVEGACION }, {}, signature, referenceDate);
   assert.equal(alreadyEmpty.changed, false);
   assert.equal(alreadyEmpty.ocrSignature, '');
 
-  const manualOnly = syncEmbarcacionFromOcr(current, {}, '', referenceDate);
+  const manualOnly = syncEmbarcacionFromOcr(withManualEdits, {}, '', referenceDate);
   assert.equal(manualOnly.changed, false);
-  assert.equal(manualOnly.embarcacion, current);
+  assert.equal(manualOnly.embarcacion, withManualEdits);
   assert.equal(manualOnly.ocrSignature, '');
 });
 
@@ -309,6 +376,41 @@ test('resolveIsEmbarcaciones detecta Embarcaciones síncronamente desde token o 
   // Si la URL trae token de Hogar, reemplaza el storage y resuelve false
   location.searchParams.set('nexus_token', hogarToken);
   assert.equal(resolveIsEmbarcaciones(null), false);
+});
+
+test('hasConfirmedNonEmbarcacionMetadata evita borrar datos náuticos si falta metadata y confirma otros productos', t => {
+  const storage = new Map();
+  const session = {
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  const location = new URL('http://localhost:5182/?product=patrimoniales');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location } });
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: session });
+  t.after(() => {
+    delete globalThis.window;
+    if (previousStorage) Object.defineProperty(globalThis, 'sessionStorage', previousStorage);
+    else delete globalThis.sessionStorage;
+  });
+
+  // Falta metadata explícita de producto -> false
+  for (const meta of [null, undefined, {}, { canal: 'web' }, { cproducto: '  ', xform: '', cramo: 0 }, { cramo: 'abc' }]) {
+    assert.equal(hasConfirmedNonEmbarcacionMetadata(meta), false);
+  }
+  // Producto EMB / embarcacion -> false
+  for (const meta of [{ cproducto: 'EMB' }, { cproducto: ' emb ' }, { xform: 'FormEmbarcaciones' }]) {
+    assert.equal(hasConfirmedNonEmbarcacionMetadata(meta), false);
+  }
+  // Metadata explícita de otro producto -> true
+  for (const meta of [{ cproducto: '89' }, { xform: 'hogar' }, { cramo: 28 }, { cramo: '28' }]) {
+    assert.equal(hasConfirmedNonEmbarcacionMetadata(meta), true);
+  }
+  // cramo en URL confirma otro producto si no hay metadataCanal
+  location.searchParams.set('cramo', '28');
+  assert.equal(hasConfirmedNonEmbarcacionMetadata(null), true);
+  // Si metadataCanal sí es EMB, prevalece y retorna false
+  assert.equal(hasConfirmedNonEmbarcacionMetadata({ cproducto: 'EMB' }), false);
 });
 
 test('valida todos los obligatorios con trim y permite opcionales vacíos', () => {

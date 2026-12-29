@@ -125,7 +125,8 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, []);
   const documents = useWizardStore(s => s.documents);
-  const esEmbarcacion = useWizardStore(s => resolveIsEmbarcaciones(s.metadataCanal));
+  const metadataCanal = useWizardStore(s => s.metadataCanal);
+  const esEmbarcacion = resolveIsEmbarcaciones(metadataCanal);
   useEffect(() => {
     if (!bootstrapped) return;
     if (!esEmbarcacion || !isPatrimoniales()) {

@@ -58,8 +58,10 @@ export function readSyncProductMetadata(
     const params = new URLSearchParams(window.location.search);
     const cproducto = params.get('cproducto')?.trim();
     const xform = params.get('xform')?.trim();
+    const cramo = params.get('cramo')?.trim();
     if (cproducto) result.cproducto = cproducto;
     if (xform) result.xform = xform;
+    if (cramo) result.cramo = cramo;
   } catch {
     /* ignore */
   }
@@ -79,6 +81,27 @@ export function resolveIsEmbarcaciones(
   }
   const syncMeta = readSyncProductMetadata(storageKey);
   return isEmbarcacionesMetadata(metadataCanal) || isEmbarcacionesMetadata(syncMeta);
+}
+
+function hasExplicitProductMetadata(meta?: Record<string, unknown> | null): boolean {
+  if (!meta) return false;
+  if (String(meta.cproducto ?? '').trim() || String(meta.xform ?? '').trim()) return true;
+  const cramoRaw = meta.cramo;
+  const cramoNum = typeof cramoRaw === 'number'
+    ? cramoRaw
+    : typeof cramoRaw === 'string' && cramoRaw.trim() !== ''
+      ? Number(cramoRaw.trim())
+      : Number.NaN;
+  return Number.isFinite(cramoNum) && cramoNum > 0;
+}
+
+export function hasConfirmedNonEmbarcacionMetadata(
+  metadataCanal?: Record<string, unknown> | null,
+  storageKey = 'nexus_access_token_formulario',
+): boolean {
+  if (resolveIsEmbarcaciones(metadataCanal, storageKey)) return false;
+  return hasExplicitProductMetadata(metadataCanal)
+    || hasExplicitProductMetadata(readSyncProductMetadata(storageKey));
 }
 
 const fields = {
@@ -174,33 +197,45 @@ export function getNauticalOcrSignature(docs: Documents): string {
   return entries.length ? JSON.stringify(entries) : '';
 }
 
-function isDefaultEmptyEmbarcacion(current: Embarcacion): boolean {
-  const keys = (Object.keys(current) as CampoEmbarcacion[]).filter(key => current[key] !== undefined);
-  return keys.length === 1 && keys[0] === 'navegacion' && current.navegacion === DEFAULT_AREA_NAVEGACION;
+type NauticalOcrStringKey = (typeof fields)[CampoEmbarcacion];
+const ocrFieldKeys: readonly NauticalOcrStringKey[] = Object.values(fields);
+const nauticalDocTypeSet = new Set<string>(nauticalDocTypes);
+
+function isNauticalDocType(value: unknown): value is typeof nauticalDocTypes[number] {
+  return typeof value === 'string' && nauticalDocTypeSet.has(value);
 }
 
-function parseNauticalOcrSignature(signature: string): Map<string, string> | null {
-  if (!signature) return null;
+function extractEmbarcacionFromSignature(
+  signature: string,
+  referenceDate = new Date(),
+): Embarcacion {
+  if (!signature) return {};
   try {
     const parsed: unknown = JSON.parse(signature);
-    if (!Array.isArray(parsed)) return null;
-    const bySlot = new Map<string, string>();
+    if (!Array.isArray(parsed)) return {};
+    const prevDocs: Documents = {};
     for (const item of parsed) {
-      if (!Array.isArray(item) || typeof item[0] !== 'string') return null;
-      bySlot.set(item[0], JSON.stringify(item));
+      if (!Array.isArray(item) || !isNauticalDocType(item[0]) || !Array.isArray(item[4])) continue;
+      const values: unknown[] = item[4];
+      const ocr: NauticalOcrFields = {};
+      for (let i = 0; i < ocrFieldKeys.length; i += 1) {
+        const raw = values[i];
+        if (typeof raw === 'string' && raw) {
+          ocr[ocrFieldKeys[i]] = raw;
+        }
+      }
+      prevDocs[item[0]] = { status: 'done', ocr };
     }
-    return bySlot;
+    return extractEmbarcacionFromOcrDocs(prevDocs, referenceDate);
   } catch {
-    return null;
+    return {};
   }
 }
 
-function isAdditiveNauticalOcrSignature(previousSignature: string, nextSignature: string): boolean {
-  const prevMap = parseNauticalOcrSignature(previousSignature);
-  const nextMap = parseNauticalOcrSignature(nextSignature);
-  if (!prevMap || !nextMap || prevMap.size === 0) return false;
-  for (const [slot, serialized] of prevMap.entries()) {
-    if (nextMap.get(slot) !== serialized) return false;
+function shallowEqualEmbarcacion(a: Embarcacion, b: Embarcacion): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as CampoEmbarcacion[]);
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false;
   }
   return true;
 }
@@ -216,22 +251,45 @@ export function syncEmbarcacionFromOcr(
     if (!previousSignature) {
       return { embarcacion: current, ocrSignature: '', changed: false };
     }
-    if (isDefaultEmptyEmbarcacion(current)) {
-      return { embarcacion: current, ocrSignature: '', changed: false };
+    const prevOcr = extractEmbarcacionFromSignature(previousSignature, referenceDate);
+    const next: Embarcacion = { ...current };
+    for (const key of Object.keys(fields) as CampoEmbarcacion[]) {
+      if (key === 'navegacion') continue;
+      if (prevOcr[key] !== undefined && next[key] === prevOcr[key]) {
+        delete next[key];
+      }
     }
+    next.navegacion = DEFAULT_AREA_NAVEGACION;
+    const changed = !shallowEqualEmbarcacion(current, next);
     return {
-      embarcacion: { navegacion: DEFAULT_AREA_NAVEGACION },
+      embarcacion: changed ? next : current,
       ocrSignature: '',
-      changed: true,
+      changed,
     };
   }
-  const shouldMerge = !previousSignature
-    || nextSignature === previousSignature
-    || isAdditiveNauticalOcrSignature(previousSignature, nextSignature);
-  const embarcacion = shouldMerge
-    ? mergeEmbarcacionFromOcr(current, docs, referenceDate)
-    : extractEmbarcacionFromOcrDocs(docs, referenceDate);
-  return { embarcacion, ocrSignature: nextSignature, changed: embarcacion !== current };
+  if (!previousSignature || nextSignature === previousSignature) {
+    const embarcacion = mergeEmbarcacionFromOcr(current, docs, referenceDate);
+    return { embarcacion, ocrSignature: nextSignature, changed: embarcacion !== current };
+  }
+  const prevOcr = extractEmbarcacionFromSignature(previousSignature, referenceDate);
+  const nextOcr = extractEmbarcacionFromOcrDocs(docs, referenceDate);
+  const next: Embarcacion = { ...current };
+  for (const key of Object.keys(fields) as CampoEmbarcacion[]) {
+    if (key === 'navegacion') continue;
+    if (current[key] === undefined) {
+      if (nextOcr[key] !== undefined) next[key] = nextOcr[key];
+    } else if (prevOcr[key] !== undefined && current[key] === prevOcr[key]) {
+      if (nextOcr[key] !== undefined) next[key] = nextOcr[key];
+      else delete next[key];
+    }
+  }
+  next.navegacion = DEFAULT_AREA_NAVEGACION;
+  const changed = !shallowEqualEmbarcacion(current, next);
+  return {
+    embarcacion: changed ? next : current,
+    ocrSignature: nextSignature,
+    changed,
+  };
 }
 
 export type PatrimonialesWithLegacyOcrSig = PatrimonialesData & { embarcacionOcrSig?: string };

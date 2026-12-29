@@ -142,7 +142,8 @@ export default function App() {
 
   const { goTo, setMetadataCanal } = useWizardStore();
   const step = useWizardStore((s) => s.step);
-  const esEmbarcacion = useWizardStore((s) => resolveIsEmbarcaciones(s.metadataCanal));
+  const metadataCanal = useWizardStore((s) => s.metadataCanal);
+  const esEmbarcacion = resolveIsEmbarcaciones(metadataCanal);
 
   useEffect(() => {
     applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {

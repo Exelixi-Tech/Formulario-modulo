@@ -4,7 +4,7 @@ import { Field, Input, Select, Textarea } from '../../components/ui/FormField';
 import { SectionCard } from '../emission/EmissionStep';
 import { Building2, Info } from 'lucide-react';
 import { toast } from '../../store/toastStore';
-import { hasResidualNauticalPatrimoniales, resolveIsEmbarcaciones } from '../../lib/embarcacion-ocr';
+import { hasConfirmedNonEmbarcacionMetadata, hasResidualNauticalPatrimoniales } from '../../lib/embarcacion-ocr';
 import type { PatrimonialesData } from '../../types';
 type CampoBien = 'datosBien' | 'tipo' | 'descripcion';
 
@@ -37,7 +37,7 @@ export function PatrimonialesStep() {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (resolveIsEmbarcaciones(metadataCanal)) return;
+    if (!hasConfirmedNonEmbarcacionMetadata(metadataCanal)) return;
     if (hasResidualNauticalPatrimoniales(patrimoniales)) {
       setPatrimoniales({
         ...NAUTICAL_FIELDS_CLEAR,
