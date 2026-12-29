@@ -1,4 +1,4 @@
-import { isEmbarcacionesMetadata, syncEmbarcacionFromOcr } from './lib/embarcacion-ocr'
+import { resolveIsEmbarcaciones, syncEmbarcacionFromOcr } from './lib/embarcacion-ocr'
 import { buildEmbarcacionDescripciones } from './features/patrimoniales/EmbarcacionStep'
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -125,9 +125,16 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, []);
   const documents = useWizardStore(s => s.documents);
-  const esEmbarcacion = useWizardStore(s => isEmbarcacionesMetadata(s.metadataCanal));
+  const esEmbarcacion = useWizardStore(s => resolveIsEmbarcaciones(s.metadataCanal));
   useEffect(() => {
-    if (!bootstrapped || !esEmbarcacion || !isPatrimoniales()) return;
+    if (!bootstrapped) return;
+    if (!esEmbarcacion || !isPatrimoniales()) {
+      nauticalOcrSignature.current = '';
+      try {
+        sessionStorage.removeItem('exelixi_embarcacion_ocr_sig');
+      } catch { /* ignore */ }
+      return;
+    }
     const store = useWizardStore.getState();
     const current = store.patrimoniales.embarcacion ?? {};
     let previousSignature = nauticalOcrSignature.current;
@@ -141,6 +148,10 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
     if (synced.ocrSignature) {
       try {
         sessionStorage.setItem('exelixi_embarcacion_ocr_sig', synced.ocrSignature);
+      } catch { /* ignore */ }
+    } else {
+      try {
+        sessionStorage.removeItem('exelixi_embarcacion_ocr_sig');
       } catch { /* ignore */ }
     }
     if (!synced.changed) return;

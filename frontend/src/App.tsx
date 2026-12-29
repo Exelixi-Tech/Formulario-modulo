@@ -1,4 +1,4 @@
-import { isEmbarcacionesMetadata, sanitizePatrimonialesForProduct } from './lib/embarcacion-ocr';
+import { resolveIsEmbarcaciones, sanitizePatrimonialesForProduct } from './lib/embarcacion-ocr';
 import { useState, useEffect } from 'react';
 import { useWizardStore } from './store/wizardStore';
 import { TopStepper } from './components/TopStepper';
@@ -42,7 +42,7 @@ function buildExelixiWizardSnapshot(): Partial<ExelixiWizardHandoff> {
     vehicle: snap.vehicle,
     funeral: snap.funeral,
     ...(isPatrimoniales() ? {
-      patrimoniales: sanitizePatrimonialesForProduct(snap.patrimoniales, isEmbarcacionesMetadata(snap.metadataCanal)),
+      patrimoniales: sanitizePatrimonialesForProduct(snap.patrimoniales, resolveIsEmbarcaciones(snap.metadataCanal)),
     } : {}),
     ocrDone: snap.ocrDone,
     diligencia: snap.diligencia,
@@ -142,7 +142,7 @@ export default function App() {
 
   const { goTo, setMetadataCanal } = useWizardStore();
   const step = useWizardStore((s) => s.step);
-  const esEmbarcacion = useWizardStore((s) => isEmbarcacionesMetadata(s.metadataCanal));
+  const esEmbarcacion = useWizardStore((s) => resolveIsEmbarcaciones(s.metadataCanal));
 
   useEffect(() => {
     applyMetadataFromNexusToken('nexus_access_token_formulario', (metadata) => {

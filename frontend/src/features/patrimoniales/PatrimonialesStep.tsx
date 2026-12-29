@@ -4,6 +4,7 @@ import { Field, Input, Select, Textarea } from '../../components/ui/FormField';
 import { SectionCard } from '../emission/EmissionStep';
 import { Building2, Info } from 'lucide-react';
 import { toast } from '../../store/toastStore';
+import { hasResidualNauticalPatrimoniales, resolveIsEmbarcaciones } from '../../lib/embarcacion-ocr';
 import type { PatrimonialesData } from '../../types';
 type CampoBien = 'datosBien' | 'tipo' | 'descripcion';
 
@@ -29,19 +30,23 @@ const NAUTICAL_FIELDS_CLEAR: Partial<PatrimonialesData> & { embarcacionOcrSig?: 
 
 export function PatrimonialesStep() {
   const patrimoniales = useWizardStore((s) => s.patrimoniales);
+  const metadataCanal = useWizardStore((s) => s.metadataCanal);
   const setPatrimoniales = useWizardStore((s) => s.setPatrimoniales);
 
   const [errors, setErrors] = useState<PatrimonialesErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (
-      patrimoniales.embarcacion !== undefined || patrimoniales.xdescrip1 !== undefined
-      || patrimoniales.xdescrip2 !== undefined || patrimoniales.xdescrip3 !== undefined
-      || patrimoniales.xdescrip4 !== undefined
-      || ('embarcacionOcrSig' in patrimoniales && patrimoniales.embarcacionOcrSig !== undefined)
-    ) setPatrimoniales(NAUTICAL_FIELDS_CLEAR);
-  }, [patrimoniales, setPatrimoniales]);
+    if (resolveIsEmbarcaciones(metadataCanal)) return;
+    if (hasResidualNauticalPatrimoniales(patrimoniales)) {
+      setPatrimoniales({
+        ...NAUTICAL_FIELDS_CLEAR,
+        datosBien: '',
+        tipo: '',
+        descripcion: '',
+      });
+    }
+  }, [metadataCanal, patrimoniales, setPatrimoniales]);
 
   const validateField = (field: CampoBien, value: string): string | undefined => {
     const val = (value || '').trim();

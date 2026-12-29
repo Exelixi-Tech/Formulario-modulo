@@ -59,9 +59,9 @@ export function buildEmbarcacionDescripciones(
   }).join(' - '));
   return {
     lineas,
-    datosBien: embarcacion?.nombre?.trim() || '',
+    datosBien: (embarcacion?.nombre?.trim() || '').slice(0, 120),
     tipo: embarcacion?.tipo || '',
-    descripcion: lineas[3],
+    descripcion: lineas[3].slice(0, 240),
     xdescrip1: lineas[0],
     xdescrip2: lineas[1],
     xdescrip3: lineas[2],
