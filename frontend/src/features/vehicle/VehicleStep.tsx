@@ -47,6 +47,7 @@ import {
 } from '../../lib/person-identificacion';
 import type { VehicleData } from '../../types';
 import { shouldUseTarjetaPublicApi } from '../../lib/rcv-tarjeta-flow';
+import { useEmpresa } from '../../empresa/EmpresaProvider';
 
 const COLOR_SWATCHES: Record<string, string> = {
   blanco: '#F8FAFC', negro: '#0F172A', gris: '#94A3B8', plateado: '#CBD5E1',
@@ -197,6 +198,7 @@ function useInmaCatalog(binacional: boolean) {
 
 // ── Componente principal ──────────────────────────────────────────────────────
 export function VehicleStep() {
+  const empresa = useEmpresa();
   const {
     vehicle, setVehicle,
     hasDriver, setHasDriver,
@@ -441,7 +443,7 @@ export function VehicleStep() {
             if (data.inGeneralCatalog) {
               warnMarca(
                 'Marca sin tarifa binacional',
-                `"${ocrMarca}" está en catálogo La Mundial pero no habilitada para plan binacional (${y}). Selecciona otra marca del listado o solicita el alta a La Mundial.`,
+                `"${ocrMarca}" está en catálogo de ${empresa.nombre} pero no habilitada para plan binacional (${y}). Selecciona otra marca del listado o solicita el alta a ${empresa.nombre}.`,
               );
               return;
             }
@@ -1361,7 +1363,7 @@ export function VehicleStep() {
                   anchor="veh-toneladas"
                   label="Toneladas totales *"
                   error={errors.toneladas}
-                  hint="Solo para categoría >12 TM. Si indica menos de 12, se usará 13 TM (regla La Mundial)."
+                  hint={`Solo para categoría >12 TM. Si indica menos de 12, se usará 13 TM (regla ${empresa.nombre}).`}
                 >
                   <Input
                     type="number"

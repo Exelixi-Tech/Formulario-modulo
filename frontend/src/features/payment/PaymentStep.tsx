@@ -9,6 +9,7 @@ import {
   CheckCircle2, XCircle, RefreshCw, Send, ClipboardCheck,
 } from 'lucide-react';
 import { formatUsdShort, vesAnnual } from '../../lib/money';
+import { useEmpresa } from '../../empresa/EmpresaProvider';
 import {
   verifyMobilePayment,
   MobilePaymentVerifyError,
@@ -67,6 +68,7 @@ type OtpStep = 'form' | 'requesting' | 'awaiting_otp' | 'confirming' | 'done' | 
 const TODAY_ISO = new Date().toISOString().split('T')[0];
 
 export function PaymentStep() {
+  const empresa = useEmpresa();
   const { paymentMethod, setPaymentMethod, selectedPlan, quote, quoteState } = useWizardStore();
 
   // ── Campos compartidos ────────────────────────────────────────────────
@@ -266,7 +268,7 @@ export function PaymentStep() {
         debtorName    : otpName,
         amount        : parseFloat(otpAmount),
         otp           : otpCode.trim(),
-        concept       : 'Prima de seguro RCV - La Mundial',
+        concept       : `Prima de seguro RCV - ${empresa.nombre}`,
       });
       setOtpResult(result);
       setOtpStep('done');
@@ -302,7 +304,7 @@ export function PaymentStep() {
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               {hasRealQuote && !quote?.vehicleFallback && (
                 <span className="inline-flex items-center gap-1 text-[0.55rem] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-100 uppercase tracking-wider">
-                  <BadgeCheck size={9} strokeWidth={2.4} /> Tarifa La Mundial
+                  <BadgeCheck size={9} strokeWidth={2.4} /> Tarifa {empresa.nombre}
                 </span>
               )}
               {hasRealQuote && quote?.vehicleFallback && (

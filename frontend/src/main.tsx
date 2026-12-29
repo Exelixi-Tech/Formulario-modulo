@@ -7,7 +7,9 @@ import App from './App.tsx'
 import { FormularioConfigPanel } from './config/FormularioConfigPanel.tsx'
 import bridgeReady from './lib/bridge'
 import { cargarCotizacionFormulario } from './lib/cotizacion-formulario'
-import { NexusGuard } from './nexus/NexusGuard'
+import { NexusGuard, useNexus } from './nexus/NexusGuard'
+import { resolveNexusApiUrl } from './nexus/nexus-core'
+import { EmpresaProvider } from './empresa/EmpresaProvider'
 import { applyExelixiOcrHandoff } from './lib/exelixi-catalog'
 import { applyOcrPersonRolesFromDocuments } from './lib/ocr-person-roles'
 import { applyFuneralOcrCedulas } from './lib/funeral-ocr-apply'
@@ -170,6 +172,14 @@ function ExelixiHandoffBootstrap({ children }: { children: ReactNode }) {
   return children;
 }
 
+const nexusApiUrl = resolveNexusApiUrl(import.meta.env.VITE_NEXUS_API_URL);
+
+/** Pasa la empresa y la marca del verify de Nexus a toda la app (nombre y logo). */
+function ConEmpresa({ children }: { children: ReactNode }) {
+  const { empresa, marca } = useNexus();
+  return <EmpresaProvider empresa={empresa} marca={marca} nexusApiUrl={nexusApiUrl}>{children}</EmpresaProvider>;
+}
+
 // /config (dev) o /formulario/config (prod con prefijo Apache)
 const isConfigRoute = /\/config\/?$/.test(window.location.pathname);
 
@@ -179,9 +189,11 @@ createRoot(document.getElementById('root')!).render(
       ? <FormularioConfigPanel />
       : (
         <NexusGuard recheckInterval={30}>
-          <ExelixiHandoffBootstrap>
-            <App />
-          </ExelixiHandoffBootstrap>
+          <ConEmpresa>
+            <ExelixiHandoffBootstrap>
+              <App />
+            </ExelixiHandoffBootstrap>
+          </ConEmpresa>
         </NexusGuard>
       )
     }

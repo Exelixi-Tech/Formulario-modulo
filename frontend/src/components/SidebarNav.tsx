@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { useWizardStore } from '../store/wizardStore';
 import { getProductConfig } from '../lib/product';
-import { publicAsset } from '../lib/app-base';
+import { LogoEmpresa } from '../empresa/EmpresaProvider';
 import { tarjetaYaPagada } from '../lib/rcv-tarjeta-flow';
 
 export function SidebarNav() {
@@ -64,11 +64,10 @@ export function SidebarNav() {
     <aside className="sidebar-gradient text-slate-200 hidden lg:flex flex-col lg:w-[300px] lg:min-h-screen lg:fixed lg:left-0 lg:top-0 lg:bottom-0 lg:overflow-y-auto p-6 lg:p-7 z-40 border-r border-white/[0.06]">
       {/* Brand */}
       <div className="flex items-center justify-center mb-8 px-2">
-        <img
-          src={publicAsset('logo-lamundial-sidebar.png')}
-          alt="La Mundial de Seguros"
+        <LogoEmpresa
+          variante="sidebar"
           className="w-full max-w-[210px] object-contain"
-          draggable={false}
+          textClassName="font-wordmark text-2xl text-white text-center leading-tight break-words"
         />
       </div>
 
